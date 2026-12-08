@@ -1051,7 +1051,8 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({ route }) => {
                         const translation = movieData.translations.find(
                           (t) => t.id === stat.translationId,
                         );
-                        const isSelected = !!translation && selectedTranslation?.id === translation.id;
+                        const isSelected =
+                          !!translation && selectedTranslation?.id === translation.id;
                         return (
                           <TouchableOpacity
                             key={stat.title}
@@ -1091,8 +1092,8 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({ route }) => {
                         );
                       })}
                       <Text style={styles.statsFootnote}>
-                        На основе текущих предпочтений всех зрителей rezka. Нажмите на озвучку, чтобы
-                        выбрать её.
+                        На основе текущих предпочтений всех зрителей rezka. Нажмите на озвучку,
+                        чтобы выбрать её.
                       </Text>
                     </View>
                   )}

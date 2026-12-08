@@ -242,7 +242,9 @@ export function parseTranslatorStats(
   html: string,
   translations: Translation[] = [],
 ): TranslatorStat[] | undefined {
-  const attr = html.match(/<span[^>]*class="[^"]*\bb-rgstats__help\b[^"]*"[^>]*?\stitle="([^"]*)"/i);
+  const attr = html.match(
+    /<span[^>]*class="[^"]*\bb-rgstats__help\b[^"]*"[^>]*?\stitle="([^"]*)"/i,
+  );
   if (!attr) return undefined;
   // Атрибут экранирован (&lt;div class=&quot;title&quot;&gt;) — раскрываем сущности.
   const inner = attr[1]
@@ -308,8 +310,12 @@ export function parseCatalogPage(html: string): Movie[] {
     const entityMatch = blockHtml.match(/<i[^>]+class="entity"[^>]*>([^<]+)<\/i>/i);
     const contentType = entityMatch?.[1]?.trim() || undefined;
 
-    // Описание и год из .misc
-    const miscMatch = blockHtml.match(/class="misc"[^>]*>([\s\S]*?)<\/div>/i);
+    // Описание и год: старая вёрстка — .misc, текущая — <div> после ссылки в .b-content__inline_item-link
+    const miscMatch =
+      blockHtml.match(/class="misc"[^>]*>([\s\S]*?)<\/div>/i) ??
+      blockHtml.match(
+        /class="b-content__inline_item-link"[^>]*>\s*<a[^>]*>[^<]*<\/a>\s*<div[^>]*>([\s\S]*?)<\/div>/i,
+      );
     const miscRaw = miscMatch?.[1]
       ?.replace(/<[^>]+>/g, ' ')
       .replace(/\s+/g, ' ')

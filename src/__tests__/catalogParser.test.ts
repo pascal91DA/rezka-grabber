@@ -1,5 +1,8 @@
+import { readFileSync } from 'fs';
+import { join } from 'path';
+
 import { parseCatalogPage } from '../services/rezkaService';
-import { CATEGORIES } from '../constants/categories';
+import { CATEGORIES, CONTENT_FILTERS, CONTENT_TYPES } from '../constants/categories';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
@@ -186,8 +189,9 @@ describe('parseCatalogPage', () => {
 // ─── CATEGORIES ───────────────────────────────────────────────────────────
 
 describe('CATEGORIES', () => {
-  it('содержит ровно 7 категорий', () => {
-    expect(CATEGORIES).toHaveLength(7);
+  it('содержит по категории на каждую пару тип × фильтр', () => {
+    expect(CATEGORIES).toHaveLength(CONTENT_TYPES.length * CONTENT_FILTERS.length);
+    expect(CATEGORIES).toHaveLength(15);
   });
 
   it('все категории имеют непустой label', () => {
@@ -236,9 +240,75 @@ describe('CATEGORIES', () => {
     expect(paths).toContain('animation');
   });
 
-  it('категория "Последние" — первая', () => {
-    expect(CATEGORIES[0].label).toBe('Последние');
+  it('категория "Все Последние" — первая', () => {
+    expect(CATEGORIES[0].label).toBe('Все Последние');
     expect(CATEGORIES[0].basePath).toBe('new');
     expect(CATEGORIES[0].filter).toBe('last');
+  });
+});
+
+// ─── CONTENT_FILTERS / CONTENT_TYPES ──────────────────────────────────────
+
+describe('CONTENT_FILTERS', () => {
+  it('первый фильтр — "Последние" (last), он выбран по умолчанию', () => {
+    expect(CONTENT_FILTERS[0]).toEqual({ label: 'Последние', filter: 'last' });
+  });
+
+  it('каждый фильтр есть среди фильтров реальной страницы rezka.ag', () => {
+    const siteFilters = [...REAL_PAGE.matchAll(/\?filter=(\w+)"/g)].map((match) => match[1]);
+    CONTENT_FILTERS.forEach(({ filter }) => {
+      expect(siteFilters).toContain(filter);
+    });
+  });
+});
+
+describe('CONTENT_TYPES', () => {
+  it('первый тип — "Все" с basePath "new"', () => {
+    expect(CONTENT_TYPES[0]).toEqual({ label: 'Все', basePath: 'new' });
+  });
+
+  it('basePath уникальны', () => {
+    const paths = CONTENT_TYPES.map((t) => t.basePath);
+    expect(new Set(paths).size).toBe(paths.length);
+  });
+});
+
+// ─── parseCatalogPage на реальной разметке ────────────────────────────────
+
+const REAL_PAGE = readFileSync(join(__dirname, 'fixtures', 'rezka-catalog-page.html'), 'utf8');
+
+describe('parseCatalogPage — реальная страница rezka.ag', () => {
+  const movies = parseCatalogPage(REAL_PAGE);
+
+  it('находит все элементы каталога и не цепляет навигацию', () => {
+    expect(movies.map((m) => m.title)).toEqual([
+      'День солнца',
+      'ЛудлВилль',
+      'Серафина из Санлиса',
+      'Причина полюбить её',
+    ]);
+  });
+
+  it('берёт url, id и постер из блока', () => {
+    expect(movies[0]).toMatchObject({
+      id: '57976-den-solnca-2019.html',
+      url: 'https://rezka.ag/series/melodrama/57976-den-solnca-2019.html',
+      poster: 'https://static.hdrezka.ac/i/2023/6/2/rb2641279e96dfv85y28o.jpg',
+    });
+  });
+
+  it('определяет тип контента из <i class="entity">', () => {
+    expect(movies.map((m) => m.contentType)).toEqual(['Сериал', 'Мультфильм', 'Фильм', 'Аниме']);
+  });
+
+  it('берёт описание и год из <div> под названием', () => {
+    expect(movies[0].description).toBe('2019, Украина, Мелодрамы');
+    expect(movies[0].year).toBe('2019');
+    expect(movies[1].description).toBe('2023 - ..., Россия, Приключения');
+    expect(movies[1].year).toBe('2023');
+  });
+
+  it('rating отсутствует — на странице каталога его нет', () => {
+    movies.forEach((m) => expect(m.rating).toBeUndefined());
   });
 });

@@ -13,7 +13,7 @@ function base64Decode(input: string): string {
     str = str.slice(0, -1);
   }
 
-  for (let bc = 0, bs = 0, buffer, i = 0; (buffer = str.charAt(i++)); ) {
+  for (let bc = 0, bs = 0, buffer, i = 0; (buffer = str.charAt(i++));) {
     buffer = chars.indexOf(buffer);
     if (buffer === -1) continue;
     bs = bc % 4 ? bs * 64 + buffer : buffer;

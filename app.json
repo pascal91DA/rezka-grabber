@@ -2,7 +2,7 @@
   "expo": {
     "name": "RezkaGrabber",
     "slug": "RezkaGrabber",
-    "version": "1.0.0",
+    "version": "1.0.13",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -40,7 +40,8 @@
         "WRITE_EXTERNAL_STORAGE",
         "READ_MEDIA_VIDEO"
       ],
-      "package": "com.pascal91.hdrezkagrabber"
+      "package": "com.pascal91.hdrezkagrabber",
+      "versionCode": 13
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -59,7 +60,9 @@
           "savePhotosPermission": false,
           "isAccessMediaLocationEnabled": true
         }
-      ]
+      ],
+      "./plugins/withGradleProperties",
+      "expo-font"
     ]
   }
 }
