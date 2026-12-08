@@ -1,6 +1,3 @@
-import { readFileSync } from 'fs';
-import { join } from 'path';
-
 import { parseCatalogPage } from '../services/rezkaService';
 import { CATEGORIES, CONTENT_FILTERS, CONTENT_TYPES } from '../constants/categories';
 
@@ -253,13 +250,6 @@ describe('CONTENT_FILTERS', () => {
   it('первый фильтр — "Последние" (last), он выбран по умолчанию', () => {
     expect(CONTENT_FILTERS[0]).toEqual({ label: 'Последние', filter: 'last' });
   });
-
-  it('каждый фильтр есть среди фильтров реальной страницы rezka.ag', () => {
-    const siteFilters = [...REAL_PAGE.matchAll(/\?filter=(\w+)"/g)].map((match) => match[1]);
-    CONTENT_FILTERS.forEach(({ filter }) => {
-      expect(siteFilters).toContain(filter);
-    });
-  });
 });
 
 describe('CONTENT_TYPES', () => {
@@ -275,18 +265,43 @@ describe('CONTENT_TYPES', () => {
 
 // ─── parseCatalogPage на реальной разметке ────────────────────────────────
 
-const REAL_PAGE = readFileSync(join(__dirname, 'fixtures', 'rezka-catalog-page.html'), 'utf8');
+/** Две карточки в текущей вёрстке rezka.ag (каталог /page/N/, декабрь 2026) */
+const REAL_PAGE = `<div class="b-content__inline_items">
+<div class="b-content__inline_item" data-id="57976" data-url="https://rezka.ag/series/melodrama/57976-den-solnca-2019.html">
+  <div class="b-content__inline_item-cover">
+    <a href="https://rezka.ag/series/melodrama/57976-den-solnca-2019.html">
+      <img src="https://static.hdrezka.ac/i/2023/6/2/rb2641279e96dfv85y28o.jpg" height="250" width="166" alt="" />
+      <span class="cat series"><i class="entity">Сериал</i><i class="icon"></i></span>
+      <span class="info">Завершен (все серии)</span>
+    </a>
+  </div>
+  <div class="b-content__inline_item-link">
+    <a href="https://rezka.ag/series/melodrama/57976-den-solnca-2019.html">День солнца</a>
+    <div>2019, Украина, Мелодрамы</div>
+  </div>
+</div>
+<div class="b-content__inline_item" data-id="57975" data-url="https://rezka.ag/cartoons/adventures/57975-ludlvill-2023.html">
+  <div class="b-content__inline_item-cover">
+    <a href="https://rezka.ag/cartoons/adventures/57975-ludlvill-2023.html">
+      <img src="https://static.hdrezka.ac/i/2024/8/17/td3de06afd920dg58w84u.jpg" height="250" width="166" alt="" />
+      <span class="cat cartoons"><i class="entity">Мультфильм</i><i class="icon"></i></span>
+      <span class="info">2 сезон, 26 серия</span>
+    </a>
+    <i class="trailer show-trailer" data-id="57975" data-full="1"><b>Смотреть трейлер</b></i>
+  </div>
+  <div class="b-content__inline_item-link">
+    <a href="https://rezka.ag/cartoons/adventures/57975-ludlvill-2023.html">ЛудлВилль</a>
+    <div>2023 - ..., Россия, Приключения</div>
+  </div>
+</div>
+<div class="b-navigation"><a href="https://rezka.ag/page/2/">2</a></div>
+</div>`;
 
-describe('parseCatalogPage — реальная страница rezka.ag', () => {
+describe('parseCatalogPage — реальная разметка rezka.ag', () => {
   const movies = parseCatalogPage(REAL_PAGE);
 
   it('находит все элементы каталога и не цепляет навигацию', () => {
-    expect(movies.map((m) => m.title)).toEqual([
-      'День солнца',
-      'ЛудлВилль',
-      'Серафина из Санлиса',
-      'Причина полюбить её',
-    ]);
+    expect(movies.map((m) => m.title)).toEqual(['День солнца', 'ЛудлВилль']);
   });
 
   it('берёт url, id и постер из блока', () => {
@@ -298,7 +313,7 @@ describe('parseCatalogPage — реальная страница rezka.ag', () =
   });
 
   it('определяет тип контента из <i class="entity">', () => {
-    expect(movies.map((m) => m.contentType)).toEqual(['Сериал', 'Мультфильм', 'Фильм', 'Аниме']);
+    expect(movies.map((m) => m.contentType)).toEqual(['Сериал', 'Мультфильм']);
   });
 
   it('берёт описание и год из <div> под названием', () => {

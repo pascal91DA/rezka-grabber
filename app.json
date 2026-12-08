@@ -61,7 +61,6 @@
           "isAccessMediaLocationEnabled": true
         }
       ],
-      "./plugins/withGradleProperties",
       "expo-font"
     ]
   }

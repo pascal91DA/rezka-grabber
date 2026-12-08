@@ -35,7 +35,7 @@ cd android && ./gradlew assembleRelease
 
 Output: `android/app/build/outputs/apk/release/app-release.apk`. Release currently uses the debug keystore — swap before any real distribution. Add `-PreactNativeArchitectures=arm64-v8a` to build one ABI (much faster, smaller APK).
 
-- Never hand-edit `android/`: changes are lost on the next `expo prebuild --clean`. Native config goes in `app.json` or a config plugin in `plugins/` (e.g. `plugins/withGradleProperties.js` sets Gradle heap/caching).
+- Never hand-edit `android/`: changes are lost on the next `expo prebuild --clean`. Native config goes in `app.json`. Gradle memory/caching is a per-machine setting: put it in `~/.gradle/gradle.properties`, not in the project.
 - The repo sits on a drive shared by Windows and Linux. Generated caches (`android/build/generated/autolinking`, `android/app/.cxx`, `node_modules/*/android/.cxx`) store absolute paths; after switching OS, delete them (or re-run `expo prebuild --clean`) or Gradle fails with "No matching variant … No variants exist".
 
 ## Gotchas
