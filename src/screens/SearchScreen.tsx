@@ -229,7 +229,7 @@ export const SearchScreen: React.FC = () => {
                 Недавно просмотренные
               </Text>
             </View>
-          ) : null
+          ) : undefined
         }
         ListEmptyComponent={renderEmptyComponent}
       />

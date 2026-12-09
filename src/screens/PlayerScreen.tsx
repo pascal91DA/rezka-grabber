@@ -5,7 +5,6 @@ import {
   ScrollView,
   StatusBar,
   StyleSheet,
-  Switch,
   Text,
   TouchableOpacity,
   View,
@@ -32,7 +31,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { SubtitleTrack } from '../types/Stream';
 import { DownloadService } from '../services/downloadService';
 import { WebView } from 'react-native-webview';
-import { SleepTimerMenu } from '../components/SleepTimerMenu';
+import { PlayerMenu } from '../components/PlayerMenu';
 import { useTheme } from '../context/ThemeContext';
 
 /** Первая бесплатная озвучка: премиум без подписки отдаёт только минутный промо-ролик. */
@@ -145,15 +144,6 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({ route }) => {
     };
   }, []);
 
-  // Прячем/показываем header при входе/выходе из fullscreen
-  // и выводим кнопку таймера сна справа в шапке
-  useEffect(() => {
-    navigation.setOptions({
-      headerShown: !isFullscreen,
-      headerRight: () => <SleepTimerMenu />,
-    });
-  }, [isFullscreen, navigation]);
-
   // Загружаем VTT при смене выбранного субтитра
   useEffect(() => {
     vttCuesRef.current = [];
@@ -212,6 +202,34 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({ route }) => {
 
     return { episode: nextEpisode };
   }, [movieData, selectedEpisode]);
+
+  // Прячем/показываем header при входе/выходе из fullscreen.
+  // Справа в шапке — меню «⋮»: автовоспроизведение (для сериалов) и таймер сна.
+  const isSeries = !!movieData?.episodes?.length;
+  /** Что будет загружено: «Перевод · Сезон · Серия» — подпись под кнопкой загрузки */
+  const selectionSummary = [
+    selectedTranslation?.title,
+    selectedSeason?.title,
+    selectedEpisode?.title,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const nextEpisode = getNextEpisode();
+  const nextEpisodeHint = nextEpisode
+    ? `Следующая: ${nextEpisode.episode.title}${nextEpisode.season ? ` (${nextEpisode.season.title})` : ''}`
+    : undefined;
+  useEffect(() => {
+    navigation.setOptions({
+      headerShown: !isFullscreen,
+      headerRight: () => (
+        <PlayerMenu
+          autoPlay={
+            isSeries ? { value: autoPlay, onChange: setAutoPlay, hint: nextEpisodeHint } : undefined
+          }
+        />
+      ),
+    });
+  }, [isFullscreen, navigation, isSeries, autoPlay, nextEpisodeHint]);
 
   // Предзагрузка URL следующей серии
   const preloadNextEpisode = useCallback(async () => {
@@ -1168,18 +1186,6 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({ route }) => {
             </View>
           )}
 
-          {/* Информация о выборе */}
-          {(selectedTranslation || selectedSeason || selectedEpisode) && (
-            <View style={styles.infoContainer}>
-              <Text style={styles.infoText}>
-                Выбрано:{'\n'}
-                {selectedTranslation ? `Перевод: ${selectedTranslation.title}\n` : ''}
-                {selectedSeason ? `Сезон: ${selectedSeason.title}\n` : ''}
-                {selectedEpisode ? `Серия: ${selectedEpisode.title}` : ''}
-              </Text>
-            </View>
-          )}
-
           {/* Кнопка загрузки видео */}
           <TouchableOpacity
             style={[
@@ -1205,9 +1211,19 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({ route }) => {
                 </Text>
               </View>
             ) : (
-              <Text style={[styles.getUrlButtonText, { color: theme.onAccent }]}>
-                {videoUrl ? 'Перезагрузить видео' : 'Загрузить видео'}
-              </Text>
+              <>
+                <Text style={[styles.getUrlButtonText, { color: theme.onAccent }]}>
+                  {videoUrl ? 'Перезагрузить видео' : 'Загрузить видео'}
+                </Text>
+                {selectionSummary ? (
+                  <Text
+                    style={[styles.getUrlButtonHint, { color: theme.onAccent }]}
+                    numberOfLines={1}
+                  >
+                    {selectionSummary}
+                  </Text>
+                ) : null}
+              </>
             )}
           </TouchableOpacity>
 
@@ -1246,27 +1262,6 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({ route }) => {
                 </Text>
               </TouchableOpacity>
             ))}
-
-          {/* Автовоспроизведение (только для сериалов) */}
-          {movieData.episodes && movieData.episodes.length > 0 && (
-            <View style={styles.autoPlayContainer}>
-              <View style={styles.autoPlayRow}>
-                <Text style={styles.autoPlayLabel}>Автовоспроизведение</Text>
-                <Switch
-                  value={autoPlay}
-                  onValueChange={setAutoPlay}
-                  trackColor={{ false: '#444', true: theme.accentStrong }}
-                  thumbColor={autoPlay ? '#fff' : '#888'}
-                />
-              </View>
-              {autoPlay && getNextEpisode() && (
-                <Text style={styles.nextEpisodeText}>
-                  Следующая: {getNextEpisode()?.episode.title}
-                  {getNextEpisode()?.season && ` (${getNextEpisode()?.season?.title})`}
-                </Text>
-              )}
-            </View>
-          )}
 
           {/* Все части франшизы */}
           {movieData.franchise && movieData.franchise.parts.length > 0 && (
@@ -1563,19 +1558,6 @@ const styles = StyleSheet.create({
     color: '#888',
     marginTop: 2,
   },
-  infoContainer: {
-    marginTop: 20,
-    padding: 16,
-    backgroundColor: '#2a2a2a',
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#3a3a3a',
-  },
-  infoText: {
-    fontSize: 14,
-    color: '#aaa',
-    lineHeight: 20,
-  },
   getUrlButton: {
     marginTop: 20,
     paddingVertical: 12,
@@ -1593,32 +1575,14 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '600',
   },
+  getUrlButtonHint: {
+    fontSize: 12,
+    marginTop: 2,
+    opacity: 0.8,
+  },
   buttonContent: {
     flexDirection: 'row',
     alignItems: 'center',
-  },
-  autoPlayContainer: {
-    marginTop: 16,
-    padding: 16,
-    backgroundColor: '#2a2a2a',
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#3a3a3a',
-  },
-  autoPlayRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  autoPlayLabel: {
-    fontSize: 16,
-    color: '#fff',
-    fontWeight: '500',
-  },
-  nextEpisodeText: {
-    marginTop: 8,
-    fontSize: 13,
-    color: '#888',
   },
   franchiseContainer: {
     marginTop: 16,

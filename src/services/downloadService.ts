@@ -1,6 +1,6 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import { File } from 'expo-file-system';
-import * as MediaLibrary from 'expo-media-library';
+import * as MediaLibrary from 'expo-media-library/legacy';
 import { downloadHls, HlsDownloadProgress, countExistingSegments } from './hlsDownloader';
 
 export interface DownloadProgress {

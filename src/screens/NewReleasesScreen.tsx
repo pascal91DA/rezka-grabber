@@ -233,7 +233,7 @@ export const NewReleasesScreen: React.FC = () => {
               <View style={styles.footerLoader}>
                 <ActivityIndicator size="small" color={theme.accent} />
               </View>
-            ) : null
+            ) : undefined
           }
           ListEmptyComponent={
             <View style={styles.centerContainer}>
