@@ -99,9 +99,13 @@ export class HistoryService {
     }
   }
 
+  /**
+   * Очищает историю вместе с последним просмотром: иначе баннер
+   * «Продолжить просмотр» в поиске переживает очистку истории.
+   */
   static async clearHistory(): Promise<void> {
     try {
-      await AsyncStorage.removeItem(HISTORY_KEY);
+      await AsyncStorage.multiRemove([HISTORY_KEY, LAST_WATCH_KEY]);
       console.log('History cleared');
     } catch (error) {
       console.error('Error clearing history:', error);

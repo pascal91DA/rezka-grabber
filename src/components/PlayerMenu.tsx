@@ -5,6 +5,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { formatTime, useTimer } from '../context/TimerContext';
 import { useTheme } from '../context/ThemeContext';
 import { SleepTimerDialog } from './SleepTimerDialog';
+import { MovieListsDialog } from './MovieListsDialog';
+import { Movie } from '../types/Movie';
 
 interface AutoPlayOption {
   value: boolean;
@@ -16,19 +18,22 @@ interface AutoPlayOption {
 interface Props {
   /** Пункт «Автовоспроизведение»; не передаётся для фильмов */
   autoPlay?: AutoPlayOption;
+  /** Открытый тайтл: для пункта «Добавить в список» */
+  movie?: Movie;
 }
 
 /**
  * Кнопка «⋮» для шапки экрана фильма и её контекстное меню
- * (автовоспроизведение, таймер сна). Пока таймер идёт, рядом с кнопкой
+ * (автовоспроизведение, таймер сна, добавление в списки). Пока таймер идёт, рядом с кнопкой
  * виден обратный отсчёт.
  */
-export const PlayerMenu: React.FC<Props> = ({ autoPlay }) => {
+export const PlayerMenu: React.FC<Props> = ({ autoPlay, movie }) => {
   const { timeLeft } = useTimer();
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const [menuOpen, setMenuOpen] = useState(false);
   const [timerOpen, setTimerOpen] = useState(false);
+  const [listsOpen, setListsOpen] = useState(false);
   const timerActive = timeLeft !== null;
 
   const closeMenu = () => setMenuOpen(false);
@@ -104,11 +109,32 @@ export const PlayerMenu: React.FC<Props> = ({ autoPlay }) => {
                 {timerActive ? formatTime(timeLeft) : 'Выкл'}
               </Text>
             </TouchableOpacity>
+
+            {movie && (
+              <TouchableOpacity
+                style={[styles.item, styles.itemDivider]}
+                onPress={() => {
+                  closeMenu();
+                  setListsOpen(true);
+                }}
+                accessibilityRole="button"
+                activeOpacity={0.7}
+              >
+                <Ionicons name="list-outline" size={20} color="#bbb" />
+                <View style={styles.itemText}>
+                  <Text style={styles.itemLabel}>Добавить в список</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color="#666" />
+              </TouchableOpacity>
+            )}
           </TouchableOpacity>
         </TouchableOpacity>
       </Modal>
 
       <SleepTimerDialog visible={timerOpen} onClose={() => setTimerOpen(false)} />
+      {movie && (
+        <MovieListsDialog visible={listsOpen} onClose={() => setListsOpen(false)} movie={movie} />
+      )}
     </>
   );
 };

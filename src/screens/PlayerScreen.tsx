@@ -32,6 +32,8 @@ import type { SubtitleTrack } from '../types/Stream';
 import { DownloadService } from '../services/downloadService';
 import { WebView } from 'react-native-webview';
 import { PlayerMenu } from '../components/PlayerMenu';
+import { MovieInfoCard } from '../components/MovieInfoCard';
+import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
 
 /** Первая бесплатная озвучка: премиум без подписки отдаёт только минутный промо-ролик. */
@@ -95,6 +97,9 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({ route }) => {
 
   // Список частей франшизы по умолчанию свёрнут — он бывает длинным
   const [franchiseExpanded, setFranchiseExpanded] = useState(false);
+  // Информация о тайтле раскрывается под названием, в прокручиваемой части —
+  // видео над ней продолжает играть
+  const [infoExpanded, setInfoExpanded] = useState(false);
 
   const [isDownloading, setIsDownloading] = useState(false);
   const [downloadPercent, setDownloadPercent] = useState(0);
@@ -218,6 +223,8 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({ route }) => {
   const nextEpisodeHint = nextEpisode
     ? `Следующая: ${nextEpisode.episode.title}${nextEpisode.season ? ` (${nextEpisode.season.title})` : ''}`
     : undefined;
+  // Постер для списков: из поиска фильм приходит без него — берём со страницы
+  const pagePoster = movieData?.info?.poster;
   useEffect(() => {
     navigation.setOptions({
       headerShown: !isFullscreen,
@@ -226,10 +233,11 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({ route }) => {
           autoPlay={
             isSeries ? { value: autoPlay, onChange: setAutoPlay, hint: nextEpisodeHint } : undefined
           }
+          movie={{ ...movie, poster: movie.poster ?? pagePoster }}
         />
       ),
     });
-  }, [isFullscreen, navigation, isSeries, autoPlay, nextEpisodeHint]);
+  }, [isFullscreen, navigation, isSeries, autoPlay, nextEpisodeHint, movie, pagePoster]);
 
   // Предзагрузка URL следующей серии
   const preloadNextEpisode = useCallback(async () => {
@@ -966,7 +974,37 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({ route }) => {
             </View>
           )}
 
-          <Text style={styles.title}>{movie.title}</Text>
+          <View style={styles.titleRow}>
+            <Text style={styles.title}>{movie.title}</Text>
+            {movieData.info && (
+              <TouchableOpacity
+                style={[
+                  styles.infoButton,
+                  infoExpanded && {
+                    backgroundColor: theme.accentSoft,
+                    borderColor: theme.accentBorder,
+                  },
+                ]}
+                onPress={() => setInfoExpanded((v) => !v)}
+                accessibilityRole="button"
+                accessibilityLabel={isSeries ? 'Информация о сериале' : 'Информация о фильме'}
+                accessibilityState={{ expanded: infoExpanded }}
+                hitSlop={8}
+              >
+                <Ionicons name="information-circle-outline" size={18} color={theme.accent} />
+                <Text style={[styles.infoButtonText, { color: theme.accent }]}>
+                  {isSeries ? 'О сериале' : 'О фильме'}
+                </Text>
+                <Ionicons
+                  name={infoExpanded ? 'chevron-up' : 'chevron-down'}
+                  size={14}
+                  color={theme.accent}
+                />
+              </TouchableOpacity>
+            )}
+          </View>
+
+          {infoExpanded && movieData.info && <MovieInfoCard info={movieData.info} />}
 
           {/* Селектор субтитров */}
           {subtitles.length > 0 && (
@@ -1464,11 +1502,32 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
   },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginBottom: 20,
+  },
   title: {
+    flex: 1,
     fontSize: 24,
     fontWeight: 'bold',
     color: '#ffffff',
-    marginBottom: 20,
+  },
+  infoButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#444',
+    backgroundColor: '#2a2a2a',
+  },
+  infoButtonText: {
+    fontSize: 13,
+    fontWeight: '600',
   },
   loadingText: {
     marginTop: 12,

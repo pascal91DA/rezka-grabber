@@ -212,6 +212,16 @@ describe('HistoryService.clearHistory', () => {
     const history = await HistoryService.getHistory();
     expect(history).toEqual([]);
   });
+
+  it('удаляет и последний просмотр — баннер «Продолжить просмотр»', async () => {
+    await HistoryService.saveLastWatch({ movie: makeMovie('1', 'Интерстеллар') });
+    expect(await HistoryService.getLastWatch()).not.toBeNull();
+
+    await HistoryService.clearHistory();
+
+    expect(await HistoryService.getLastWatch()).toBeNull();
+    expect(await HistoryService.getHistory()).toEqual([]);
+  });
 });
 
 // ─── saveLastWatch / getLastWatch ─────────────────────────────────────────
