@@ -1,5 +1,5 @@
 import { parseCatalogPage } from '../services/rezkaService';
-import { CATEGORIES } from '../constants/categories';
+import { CATEGORIES, CONTENT_FILTERS, CONTENT_TYPES } from '../constants/categories';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
@@ -186,8 +186,9 @@ describe('parseCatalogPage', () => {
 // ─── CATEGORIES ───────────────────────────────────────────────────────────
 
 describe('CATEGORIES', () => {
-  it('содержит ровно 7 категорий', () => {
-    expect(CATEGORIES).toHaveLength(7);
+  it('содержит по категории на каждую пару тип × фильтр', () => {
+    expect(CATEGORIES).toHaveLength(CONTENT_TYPES.length * CONTENT_FILTERS.length);
+    expect(CATEGORIES).toHaveLength(15);
   });
 
   it('все категории имеют непустой label', () => {
@@ -236,9 +237,93 @@ describe('CATEGORIES', () => {
     expect(paths).toContain('animation');
   });
 
-  it('категория "Последние" — первая', () => {
-    expect(CATEGORIES[0].label).toBe('Последние');
+  it('категория "Все Последние" — первая', () => {
+    expect(CATEGORIES[0].label).toBe('Все Последние');
     expect(CATEGORIES[0].basePath).toBe('new');
     expect(CATEGORIES[0].filter).toBe('last');
+  });
+});
+
+// ─── CONTENT_FILTERS / CONTENT_TYPES ──────────────────────────────────────
+
+describe('CONTENT_FILTERS', () => {
+  it('первый фильтр — "Последние" (last), он выбран по умолчанию', () => {
+    expect(CONTENT_FILTERS[0]).toEqual({ label: 'Последние', filter: 'last' });
+  });
+});
+
+describe('CONTENT_TYPES', () => {
+  it('первый тип — "Все" с basePath "new"', () => {
+    expect(CONTENT_TYPES[0]).toEqual({ label: 'Все', basePath: 'new' });
+  });
+
+  it('basePath уникальны', () => {
+    const paths = CONTENT_TYPES.map((t) => t.basePath);
+    expect(new Set(paths).size).toBe(paths.length);
+  });
+});
+
+// ─── parseCatalogPage на реальной разметке ────────────────────────────────
+
+/** Две карточки в текущей вёрстке rezka.ag (каталог /page/N/, декабрь 2026) */
+const REAL_PAGE = `<div class="b-content__inline_items">
+<div class="b-content__inline_item" data-id="57976" data-url="https://rezka.ag/series/melodrama/57976-den-solnca-2019.html">
+  <div class="b-content__inline_item-cover">
+    <a href="https://rezka.ag/series/melodrama/57976-den-solnca-2019.html">
+      <img src="https://static.hdrezka.ac/i/2023/6/2/rb2641279e96dfv85y28o.jpg" height="250" width="166" alt="" />
+      <span class="cat series"><i class="entity">Сериал</i><i class="icon"></i></span>
+      <span class="info">Завершен (все серии)</span>
+    </a>
+  </div>
+  <div class="b-content__inline_item-link">
+    <a href="https://rezka.ag/series/melodrama/57976-den-solnca-2019.html">День солнца</a>
+    <div>2019, Украина, Мелодрамы</div>
+  </div>
+</div>
+<div class="b-content__inline_item" data-id="57975" data-url="https://rezka.ag/cartoons/adventures/57975-ludlvill-2023.html">
+  <div class="b-content__inline_item-cover">
+    <a href="https://rezka.ag/cartoons/adventures/57975-ludlvill-2023.html">
+      <img src="https://static.hdrezka.ac/i/2024/8/17/td3de06afd920dg58w84u.jpg" height="250" width="166" alt="" />
+      <span class="cat cartoons"><i class="entity">Мультфильм</i><i class="icon"></i></span>
+      <span class="info">2 сезон, 26 серия</span>
+    </a>
+    <i class="trailer show-trailer" data-id="57975" data-full="1"><b>Смотреть трейлер</b></i>
+  </div>
+  <div class="b-content__inline_item-link">
+    <a href="https://rezka.ag/cartoons/adventures/57975-ludlvill-2023.html">ЛудлВилль</a>
+    <div>2023 - ..., Россия, Приключения</div>
+  </div>
+</div>
+<div class="b-navigation"><a href="https://rezka.ag/page/2/">2</a></div>
+</div>`;
+
+describe('parseCatalogPage — реальная разметка rezka.ag', () => {
+  const movies = parseCatalogPage(REAL_PAGE);
+
+  it('находит все элементы каталога и не цепляет навигацию', () => {
+    expect(movies.map((m) => m.title)).toEqual(['День солнца', 'ЛудлВилль']);
+  });
+
+  it('берёт url, id и постер из блока', () => {
+    expect(movies[0]).toMatchObject({
+      id: '57976-den-solnca-2019.html',
+      url: 'https://rezka.ag/series/melodrama/57976-den-solnca-2019.html',
+      poster: 'https://static.hdrezka.ac/i/2023/6/2/rb2641279e96dfv85y28o.jpg',
+    });
+  });
+
+  it('определяет тип контента из <i class="entity">', () => {
+    expect(movies.map((m) => m.contentType)).toEqual(['Сериал', 'Мультфильм']);
+  });
+
+  it('берёт описание и год из <div> под названием', () => {
+    expect(movies[0].description).toBe('2019, Украина, Мелодрамы');
+    expect(movies[0].year).toBe('2019');
+    expect(movies[1].description).toBe('2023 - ..., Россия, Приключения');
+    expect(movies[1].year).toBe('2023');
+  });
+
+  it('rating отсутствует — на странице каталога его нет', () => {
+    movies.forEach((m) => expect(m.rating).toBeUndefined());
   });
 });

@@ -26,7 +26,7 @@ interface CapturedRequest {
 export const DebugWebViewScreen: React.FC<DebugWebViewScreenProps> = ({ route }) => {
   const { movie } = route.params;
   const theme = useTheme();
-  const webViewRef = useRef<WebView>(null);
+  const webViewRef = useRef<WebView<object>>(null);
   const [capturedRequests, setCapturedRequests] = useState<CapturedRequest[]>([]);
   const [isCapturing, setIsCapturing] = useState(true);
 

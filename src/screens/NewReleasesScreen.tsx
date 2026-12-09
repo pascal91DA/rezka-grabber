@@ -23,6 +23,7 @@ import {
 } from '../constants/categories';
 import { BlacklistService } from '../services/blacklistService';
 import { WatchedService } from '../services/watchedService';
+import { movieKey } from '../services/movieListStore';
 import { useTheme } from '../context/ThemeContext';
 
 const H_PADDING = 8;
@@ -59,7 +60,7 @@ export const NewReleasesScreen: React.FC = () => {
       }
       try {
         const results = await RezkaService.getNewReleases(basePath, filter, pageNum);
-        const filtered = results.filter((m) => !ids.has(m.id));
+        const filtered = results.filter((m) => !ids.has(movieKey(m.id)));
         if (append) {
           setMovies((prev) => [...prev, ...filtered]);
         } else {
@@ -80,7 +81,7 @@ export const NewReleasesScreen: React.FC = () => {
     useCallback(() => {
       BlacklistService.invalidateCache();
       WatchedService.invalidateCache();
-      Promise.all([BlacklistService.getIds(), WatchedService.getIds()]).then(([bl, wl]) => {
+      Promise.all([BlacklistService.getKeys(), WatchedService.getKeys()]).then(([bl, wl]) => {
         const ids = new Set([...bl, ...wl]);
         setBlacklistIds(ids);
         setPage(1);
@@ -111,7 +112,7 @@ export const NewReleasesScreen: React.FC = () => {
   };
 
   const handleHidden = (id: string) => {
-    setBlacklistIds((prev) => new Set([...prev, id]));
+    setBlacklistIds((prev) => new Set([...prev, movieKey(id)]));
     setMovies((prev) => prev.filter((m) => m.id !== id));
   };
 
@@ -233,7 +234,7 @@ export const NewReleasesScreen: React.FC = () => {
               <View style={styles.footerLoader}>
                 <ActivityIndicator size="small" color={theme.accent} />
               </View>
-            ) : null
+            ) : undefined
           }
           ListEmptyComponent={
             <View style={styles.centerContainer}>

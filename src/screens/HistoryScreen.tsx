@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useMemo } from 'react';
+import React, { useState, useCallback, useEffect, useMemo } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -15,10 +15,23 @@ import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useBottomTabBarHeight } from '@react-navigation/bottom-tabs';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { HistoryService, HistoryEntry } from '../services/historyService';
+import { WatchLaterItem, WatchLaterService } from '../services/watchLaterService';
+import { movieKey } from '../services/movieListStore';
 import { RootStackParamList } from '../types/navigation';
 import { useTheme } from '../context/ThemeContext';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList, 'Main'>;
+
+type Segment = 'history' | 'watchLater';
+/** Последний открытый раздел — на время работы приложения, чтобы возвращаться туда же */
+let lastSegment: Segment = 'history';
+
+/** «Перевод · Сезон · Серия» из записи истории */
+const entryDetails = (entry: HistoryEntry): string =>
+  [entry.translationTitle, entry.seasonTitle, entry.episodeTitle].filter(Boolean).join(' · ');
+
+const matchesQuery = (q: string, title: string, originalTitle?: string): boolean =>
+  title.toLowerCase().includes(q) || !!originalTitle?.toLowerCase().includes(q);
 
 /**
  * Время просмотра: «Сегодня, 14:32», «Вчера, 20:15», «12 мар, 18:00»,
@@ -58,18 +71,28 @@ export const HistoryScreen: React.FC = () => {
   const tabBarHeight = useBottomTabBarHeight();
   const theme = useTheme();
   const [history, setHistory] = useState<HistoryEntry[]>([]);
+  const [watchLater, setWatchLater] = useState<WatchLaterItem[]>([]);
+  const [segment, setSegment] = useState<Segment>(lastSegment);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState('');
 
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const movies = await HistoryService.getHistory();
+      const [movies, later] = await Promise.all([
+        HistoryService.getHistory(),
+        WatchLaterService.getAll(),
+      ]);
       setHistory(movies);
+      setWatchLater(later);
     } finally {
       setLoading(false);
     }
   }, []);
+
+  useEffect(() => {
+    lastSegment = segment;
+  }, [segment]);
 
   useFocusEffect(
     useCallback(() => {
@@ -80,12 +103,25 @@ export const HistoryScreen: React.FC = () => {
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return history;
-    return history.filter(
-      (e) =>
-        e.movie.title.toLowerCase().includes(q) ||
-        (e.movie.originalTitle && e.movie.originalTitle.toLowerCase().includes(q)),
-    );
+    return history.filter((e) => matchesQuery(q, e.movie.title, e.movie.originalTitle));
   }, [history, query]);
+
+  const filteredWatchLater = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return watchLater;
+    return watchLater.filter((item) => matchesQuery(q, item.title, item.originalTitle));
+  }, [watchLater, query]);
+
+  // Последняя запись истории по каждому тайтлу (история идёт от новых к старым):
+  // фильм из «Позже», который уже начали смотреть, открывается с того же места
+  const lastEntryByMovie = useMemo(() => {
+    const map = new Map<string, HistoryEntry>();
+    for (const entry of history) {
+      const key = movieKey(entry.movie.id);
+      if (!map.has(key)) map.set(key, entry);
+    }
+    return map;
+  }, [history]);
 
   const handleMoviePress = (entry: HistoryEntry) => {
     navigation.navigate('Player', {
@@ -96,6 +132,33 @@ export const HistoryScreen: React.FC = () => {
         episodeId: entry.episodeId,
       },
     });
+  };
+
+  const handleWatchLaterPress = (item: WatchLaterItem) => {
+    const entry = lastEntryByMovie.get(movieKey(item.id));
+    navigation.navigate('Player', {
+      movie: {
+        id: item.id,
+        title: item.title,
+        url: item.url,
+        poster: item.poster,
+        originalTitle: item.originalTitle,
+        year: item.year,
+        rating: item.rating,
+      },
+      resume: entry
+        ? {
+            translationId: entry.translationId,
+            seasonId: entry.seasonId,
+            episodeId: entry.episodeId,
+          }
+        : undefined,
+    });
+  };
+
+  const handleWatchLaterRemove = async (item: WatchLaterItem) => {
+    await WatchLaterService.remove(item.id);
+    setWatchLater((prev) => prev.filter((i) => i.id !== item.id));
   };
 
   const handleRemove = async (entry: HistoryEntry) => {
@@ -120,11 +183,7 @@ export const HistoryScreen: React.FC = () => {
   };
 
   const renderItem = ({ item }: { item: HistoryEntry }) => {
-    const details: string[] = [];
-    if (item.translationTitle) details.push(item.translationTitle);
-    if (item.seasonTitle) details.push(item.seasonTitle);
-    if (item.episodeTitle) details.push(item.episodeTitle);
-
+    const details = entryDetails(item);
     const watchedAt = formatWatchedAt(item.timestamp);
 
     return (
@@ -151,9 +210,9 @@ export const HistoryScreen: React.FC = () => {
               </Text>
             )}
           </View>
-          {details.length > 0 && (
+          {details !== '' && (
             <Text style={[styles.cardDetails, { color: theme.accent }]} numberOfLines={1}>
-              {details.join(' · ')}
+              {details}
             </Text>
           )}
         </View>
@@ -168,13 +227,67 @@ export const HistoryScreen: React.FC = () => {
     );
   };
 
+  const renderWatchLaterItem = ({ item }: { item: WatchLaterItem }) => {
+    const entry = lastEntryByMovie.get(movieKey(item.id));
+    const details = entry ? entryDetails(entry) : '';
+    const addedAt = formatWatchedAt(item.addedAt);
+
+    return (
+      <TouchableOpacity
+        style={styles.card}
+        onPress={() => handleWatchLaterPress(item)}
+        activeOpacity={0.7}
+      >
+        <View style={styles.cardInfo}>
+          <Text style={styles.cardTitle} numberOfLines={2}>
+            {item.title}
+          </Text>
+          {item.originalTitle && (
+            <Text style={styles.cardOriginalTitle} numberOfLines={1}>
+              {item.originalTitle}
+            </Text>
+          )}
+          <View style={styles.cardMeta}>
+            {item.year && <Text style={styles.cardYear}>{item.year}</Text>}
+            {item.rating && <Text style={styles.cardRating}>★ {item.rating}</Text>}
+            {addedAt !== '' && (
+              <Text style={styles.cardTime} numberOfLines={1}>
+                Добавлено: {addedAt}
+              </Text>
+            )}
+          </View>
+          {details !== '' && (
+            <Text style={[styles.cardDetails, { color: theme.accent }]} numberOfLines={1}>
+              Продолжить: {details}
+            </Text>
+          )}
+        </View>
+        <TouchableOpacity
+          style={styles.removeButton}
+          onPress={() => handleWatchLaterRemove(item)}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          accessibilityLabel="Убрать из «Посмотреть позже»"
+        >
+          <Text style={styles.removeButtonText}>✕</Text>
+        </TouchableOpacity>
+      </TouchableOpacity>
+    );
+  };
+
   return (
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
       <StatusBar barStyle="light-content" />
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>История просмотров</Text>
-        {history.length > 0 ? (
-          <TouchableOpacity style={styles.clearAllButton} onPress={handleClearAll}>
+        <Text style={styles.headerTitle}>
+          {segment === 'history' ? 'История просмотров' : 'Посмотреть позже'}
+        </Text>
+        {segment === 'history' && history.length > 0 ? (
+          <TouchableOpacity
+            style={styles.clearAllButton}
+            onPress={handleClearAll}
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            accessibilityRole="button"
+          >
             <Text style={styles.clearAllButtonText}>Очистить</Text>
           </TouchableOpacity>
         ) : (
@@ -183,10 +296,37 @@ export const HistoryScreen: React.FC = () => {
       </View>
 
       <View style={styles.searchContainer}>
+        <View style={styles.segments} accessibilityRole="tablist">
+          {(
+            [
+              { id: 'history', label: 'История' },
+              {
+                id: 'watchLater',
+                label: watchLater.length > 0 ? `Позже · ${watchLater.length}` : 'Позже',
+              },
+            ] as const
+          ).map((s) => {
+            const active = segment === s.id;
+            return (
+              <TouchableOpacity
+                key={s.id}
+                style={[styles.segment, active && { backgroundColor: theme.accentStrong }]}
+                onPress={() => setSegment(s.id)}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
+                activeOpacity={0.7}
+              >
+                <Text style={[styles.segmentText, active && { color: theme.onAccent }]}>
+                  {s.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
         <View style={styles.searchInputWrapper}>
           <TextInput
             style={styles.searchInput}
-            placeholder="Поиск по истории..."
+            placeholder={segment === 'history' ? 'Поиск по истории...' : 'Поиск в списке...'}
             placeholderTextColor="#666"
             value={query}
             onChangeText={setQuery}
@@ -206,6 +346,31 @@ export const HistoryScreen: React.FC = () => {
         <View style={styles.centerContainer}>
           <ActivityIndicator size="large" color={theme.accent} />
         </View>
+      ) : segment === 'watchLater' ? (
+        <FlatList
+          data={filteredWatchLater}
+          keyExtractor={(item) => item.id}
+          renderItem={renderWatchLaterItem}
+          contentContainerStyle={[
+            filteredWatchLater.length === 0 ? styles.emptyList : styles.list,
+            { paddingBottom: tabBarHeight },
+          ]}
+          keyboardShouldPersistTaps="handled"
+          ListEmptyComponent={
+            <View style={styles.centerContainer}>
+              {query.trim() ? (
+                <Text style={styles.emptyText}>Ничего не найдено</Text>
+              ) : (
+                <>
+                  <Text style={styles.emptyText}>Список пуст</Text>
+                  <Text style={styles.emptySubText}>
+                    Откройте фильм → меню ⋮ → «Добавить в список» → «Посмотреть позже»
+                  </Text>
+                </>
+              )}
+            </View>
+          }
+        />
       ) : (
         <FlatList
           data={filtered}
@@ -258,6 +423,8 @@ const styles = StyleSheet.create({
   },
   clearAllButton: {
     alignItems: 'flex-end',
+    paddingVertical: 4,
+    paddingLeft: 12,
   },
   clearAllButtonText: {
     fontSize: 15,
@@ -265,9 +432,30 @@ const styles = StyleSheet.create({
   },
   searchContainer: {
     padding: 12,
+    gap: 10,
     backgroundColor: '#2a2a2a',
     borderBottomWidth: 1,
     borderBottomColor: '#3a3a3a',
+  },
+  segments: {
+    flexDirection: 'row',
+    padding: 3,
+    borderRadius: 10,
+    backgroundColor: '#1f1f1f',
+    borderWidth: 1,
+    borderColor: '#3a3a3a',
+  },
+  segment: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 7,
+    borderRadius: 8,
+  },
+  segmentText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#aaa',
   },
   searchInputWrapper: {
     flexDirection: 'row',

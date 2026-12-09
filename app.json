@@ -2,17 +2,10 @@
   "expo": {
     "name": "RezkaGrabber",
     "slug": "RezkaGrabber",
-    "version": "1.0.0",
+    "version": "1.0.13",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
-    "jsEngine": "hermes",
-    "newArchEnabled": true,
-    "splash": {
-      "image": "./assets/splash-icon.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#ffffff"
-    },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.pascal91.hdrezkagrabber",
@@ -27,12 +20,6 @@
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#1a1a1a"
       },
-      "navigationBar": {
-        "backgroundColor": "#000000",
-        "barStyle": "light-content"
-      },
-      "edgeToEdgeEnabled": true,
-      "usesCleartextTraffic": true,
       "permissions": [
         "INTERNET",
         "ACCESS_NETWORK_STATE",
@@ -40,7 +27,8 @@
         "WRITE_EXTERNAL_STORAGE",
         "READ_MEDIA_VIDEO"
       ],
-      "package": "com.pascal91.hdrezkagrabber"
+      "package": "com.pascal91.hdrezkagrabber",
+      "versionCode": 13
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -58,6 +46,31 @@
           "photosPermission": false,
           "savePhotosPermission": false,
           "isAccessMediaLocationEnabled": true
+        }
+      ],
+      "expo-font",
+      "expo-status-bar",
+      [
+        "expo-navigation-bar",
+        {
+          "style": "light"
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/icon.png",
+          "imageWidth": 240,
+          "resizeMode": "contain",
+          "backgroundColor": "#f5f5f7"
         }
       ]
     ]

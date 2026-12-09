@@ -222,6 +222,33 @@ export interface MovieData {
   franchise?: Franchise;
   /** Популярность озвучек ("Не можешь выбрать озвучку?"), по убыванию. */
   translatorStats?: TranslatorStat[];
+  /** Описание, рейтинги, жанр, актёры — чтобы понять, что это за тайтл. */
+  info?: MovieInfo;
+}
+
+export interface MovieRating {
+  /** IMDb, Кинопоиск, HDrezka */
+  source: string;
+  value: string;
+  /** Число голосов в виде, как на сайте: «1 224 234» */
+  votes?: string;
+}
+
+/** Строка таблицы информации: «Страна — США», «Жанр — Ужасы, Драмы». */
+export interface MovieInfoField {
+  label: string;
+  value: string;
+}
+
+export interface MovieInfo {
+  originalTitle?: string;
+  /** Статус сериала: «Завершен (все серии)», «5 сезон 3 серия» */
+  status?: string;
+  poster?: string;
+  description?: string;
+  ratings: MovieRating[];
+  /** Строки таблицы в порядке сайта, без рейтингов */
+  fields: MovieInfoField[];
 }
 
 export interface TranslatorStat {
@@ -242,7 +269,9 @@ export function parseTranslatorStats(
   html: string,
   translations: Translation[] = [],
 ): TranslatorStat[] | undefined {
-  const attr = html.match(/<span[^>]*class="[^"]*\bb-rgstats__help\b[^"]*"[^>]*?\stitle="([^"]*)"/i);
+  const attr = html.match(
+    /<span[^>]*class="[^"]*\bb-rgstats__help\b[^"]*"[^>]*?\stitle="([^"]*)"/i,
+  );
   if (!attr) return undefined;
   // Атрибут экранирован (&lt;div class=&quot;title&quot;&gt;) — раскрываем сущности.
   const inner = attr[1]
@@ -308,8 +337,12 @@ export function parseCatalogPage(html: string): Movie[] {
     const entityMatch = blockHtml.match(/<i[^>]+class="entity"[^>]*>([^<]+)<\/i>/i);
     const contentType = entityMatch?.[1]?.trim() || undefined;
 
-    // Описание и год из .misc
-    const miscMatch = blockHtml.match(/class="misc"[^>]*>([\s\S]*?)<\/div>/i);
+    // Описание и год: старая вёрстка — .misc, текущая — <div> после ссылки в .b-content__inline_item-link
+    const miscMatch =
+      blockHtml.match(/class="misc"[^>]*>([\s\S]*?)<\/div>/i) ??
+      blockHtml.match(
+        /class="b-content__inline_item-link"[^>]*>\s*<a[^>]*>[^<]*<\/a>\s*<div[^>]*>([\s\S]*?)<\/div>/i,
+      );
     const miscRaw = miscMatch?.[1]
       ?.replace(/<[^>]+>/g, ' ')
       .replace(/\s+/g, ' ')
@@ -338,6 +371,12 @@ function stripTags(html: string): string {
     .replace(/&laquo;/g, '«')
     .replace(/&raquo;/g, '»')
     .replace(/&#0?39;|&apos;/g, "'")
+    .replace(/&mdash;/g, '—')
+    .replace(/&ndash;/g, '–')
+    .replace(/&hellip;/g, '…')
+    .replace(/&#(\d{1,7});/g, (entity, code: string) =>
+      Number(code) <= 0x10ffff ? String.fromCodePoint(Number(code)) : entity,
+    )
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&amp;/g, '&')
@@ -447,6 +486,106 @@ export function parseFranchise(html: string): Franchise | undefined {
   };
 }
 
+/** Строки таблицы, которые показываются иначе (рейтинги) или дублируют другое (переводы). */
+const SKIPPED_INFO_LABELS = new Set(['рейтинги', 'входит в списки', 'в переводе']);
+/** Подписи сайта, которые вне его вёрстки читаются плохо. */
+const INFO_LABEL_RENAMES: Record<string, string> = {
+  'в ролях актеры': 'В ролях',
+  'из серии': 'Подборки',
+};
+
+/** Текст элемента: <br> превращается в разделитель, чтобы строки не слипались. */
+function htmlText(html: string, brSeparator = ' '): string {
+  return stripTags(html.replace(/<br\s*\/?>/gi, brSeparator));
+}
+
+/**
+ * Парсит информацию о тайтле со страницы фильма/сериала.
+ * Разметка:
+ *   <div class="b-post__origtitle">The Walking Dead</div>
+ *   <div class="b-post__infolast">Завершен (все серии)</div>
+ *   <div class="b-sidecover"><a …><img src="постер"></a></div>
+ *   <table class="b-post__info"><tr><td class="l"><h2>Страна</h2>:</td><td>США</td></tr>…
+ *     рейтинги: <span class="b-post__info_rates imdb"><a>IMDb</a>: <span class="bold">8.1</span> <i>(1 224 234)</i></span>
+ *     актёры:   <tr><td colspan="2"><span class="l inline"><h2>В ролях актеры</h2>: </span>…</td></tr>
+ *   <div class="b-post__description_text">Описание</div>
+ *   <span id="rating-layer-num-76">9.15</span> … <span id="rating-layer-votes-76">101897</span>
+ */
+export function parseMovieInfo(html: string): MovieInfo | undefined {
+  const textOf = (re: RegExp): string | undefined => {
+    const raw = html.match(re)?.[1];
+    return raw ? htmlText(raw) || undefined : undefined;
+  };
+
+  const originalTitle = textOf(
+    /<div[^>]*class="[^"]*\bb-post__origtitle\b[^"]*"[^>]*>([\s\S]*?)<\/div>/i,
+  );
+  const status = textOf(/<div[^>]*class="[^"]*\bb-post__infolast\b[^"]*"[^>]*>([\s\S]*?)<\/div>/i);
+  const description = textOf(
+    /<div[^>]*class="[^"]*\bb-post__description_text\b[^"]*"[^>]*>([\s\S]*?)<\/div>/i,
+  );
+
+  let poster =
+    html.match(
+      /<div[^>]*class="[^"]*\bb-sidecover\b[^"]*"[^>]*>[\s\S]*?<img[^>]+src="([^"]+)"/i,
+    )?.[1] ?? html.match(/<meta[^>]+property="og:image"[^>]+content="([^"]+)"/i)?.[1];
+  if (poster?.startsWith('//')) poster = 'https:' + poster;
+
+  const ratings: MovieRating[] = [];
+  // Источник не должен захватывать следующий блок рейтинга: если у IMDb нет
+  // значения, иначе ему достанется число Кинопоиска.
+  const rateRegex =
+    /<span[^>]*class="[^"]*\bb-post__info_rates\b[^"]*"[^>]*>((?:(?!b-post__info_rates)[\s\S])*?)<span[^>]*class="bold"[^>]*>([^<]+)<\/span>\s*(?:<i>\s*\(([^)]*)\)\s*<\/i>)?/gi;
+  let m;
+  while ((m = rateRegex.exec(html)) !== null) {
+    const source = stripTags(m[1]).replace(/:\s*$/, '');
+    const value = stripTags(m[2]);
+    if (!source || !value) continue;
+    ratings.push({ source, value, votes: m[3] ? stripTags(m[3]) || undefined : undefined });
+  }
+
+  // Собственный рейтинг сайта (оценки зрителей rezka)
+  const siteRating = html.match(/id="rating-layer-num-\d+"[^>]*>\s*([\d.,]+)\s*</i)?.[1];
+  if (siteRating && parseFloat(siteRating.replace(',', '.')) > 0) {
+    const votes = html.match(/id="rating-layer-votes-\d+"[^>]*>\s*(\d+)\s*</i)?.[1];
+    ratings.push({
+      source: 'HDrezka',
+      value: siteRating,
+      votes: votes ? votes.replace(/\B(?=(\d{3})+(?!\d))/g, ' ') : undefined,
+    });
+  }
+
+  const fields: MovieInfoField[] = [];
+  const table = html.match(
+    /<table[^>]*class="[^"]*\bb-post__info\b[^"]*"[^>]*>([\s\S]*?)<\/table>/i,
+  )?.[1];
+  if (table) {
+    const rowRegex = /<tr[^>]*>([\s\S]*?)<\/tr>/gi;
+    while ((m = rowRegex.exec(table)) !== null) {
+      const row = m[1];
+      const labelRaw = row.match(/<h2[^>]*>([\s\S]*?)<\/h2>/i)?.[1];
+      const label = labelRaw ? stripTags(labelRaw) : '';
+      if (!label || SKIPPED_INFO_LABELS.has(label.toLowerCase())) continue;
+      // Подпись убираем вместе с двоеточием за ней — остаётся только значение
+      const value = htmlText(row.replace(/<h2[^>]*>[\s\S]*?<\/h2>\s*:?/i, ''), ', ');
+      if (!value) continue;
+      fields.push({ label: INFO_LABEL_RENAMES[label.toLowerCase()] ?? label, value });
+    }
+  }
+
+  if (
+    !originalTitle &&
+    !status &&
+    !description &&
+    !poster &&
+    ratings.length === 0 &&
+    fields.length === 0
+  ) {
+    return undefined;
+  }
+  return { originalTitle, status, poster, description, ratings, fields };
+}
+
 export class RezkaService {
   static async getMovieData(url: string): Promise<MovieData> {
     const response = await axiosInstance.get(url);
@@ -543,6 +682,7 @@ export class RezkaService {
       episodes: episodes.length > 0 ? episodes : undefined,
       franchise: parseFranchise(html),
       translatorStats: parseTranslatorStats(html, translations),
+      info: parseMovieInfo(html),
     };
   }
 

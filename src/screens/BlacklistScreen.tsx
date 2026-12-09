@@ -34,7 +34,8 @@ export const BlacklistScreen: React.FC = () => {
         <View style={styles.empty}>
           <Text style={styles.emptyText}>Чёрный список пуст</Text>
           <Text style={styles.emptyHint}>
-            Долгое нажатие на постер → «Добавить в чёрный список»
+            Долгое нажатие на постер → «Добавить в чёрный список»{'\n'}или меню ⋮ → «Добавить в
+            список» на экране фильма
           </Text>
         </View>
       ) : (

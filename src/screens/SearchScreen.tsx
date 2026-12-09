@@ -21,6 +21,7 @@ import { Movie } from '../types/Movie';
 import { RootStackParamList } from '../types/navigation';
 import { BlacklistService } from '../services/blacklistService';
 import { WatchedService } from '../services/watchedService';
+import { movieKey } from '../services/movieListStore';
 import { useTheme } from '../context/ThemeContext';
 
 export const SearchScreen: React.FC = () => {
@@ -92,9 +93,9 @@ export const SearchScreen: React.FC = () => {
 
     try {
       const results = await RezkaService.searchMovies(searchQuery);
-      const [bl, wl] = await Promise.all([BlacklistService.getIds(), WatchedService.getIds()]);
+      const [bl, wl] = await Promise.all([BlacklistService.getKeys(), WatchedService.getKeys()]);
       const hidden = new Set([...bl, ...wl]);
-      setMovies(results.filter((m) => !hidden.has(m.id)));
+      setMovies(results.filter((m) => !hidden.has(movieKey(m.id))));
 
       if (results.length === 0) {
         setError('Фильмы не найдены');
@@ -229,7 +230,7 @@ export const SearchScreen: React.FC = () => {
                 Недавно просмотренные
               </Text>
             </View>
-          ) : null
+          ) : undefined
         }
         ListEmptyComponent={renderEmptyComponent}
       />

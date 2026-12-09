@@ -181,7 +181,11 @@ describe('parseTranslatorsList', () => {
   it('дедуплицирует, помечает премиум и берёт slug вида {id}-...', () => {
     const list = parseTranslatorsList(LIST);
     expect(list.map((t) => t.id)).toEqual(['111', '56', '358']);
-    expect(list[0]).toMatchObject({ title: 'HDrezka Studio', premium: true, slug: '111-hdrezka-studio' });
+    expect(list[0]).toMatchObject({
+      title: 'HDrezka Studio',
+      premium: true,
+      slug: '111-hdrezka-studio',
+    });
     expect(list[1]).toMatchObject({ premium: false, slug: '56-dublyazh' });
     expect(list[1].flags).toEqual({ camrip: '1', ads: '0', director: '0' });
     expect(list[2]).toMatchObject({ title: 'Украинский дубляж', slug: '358-ukrainskiy-dublyazh' });
@@ -192,7 +196,13 @@ describe('parseTranslatorsList', () => {
       '<li data-translator_id="56" title="Дублированный" class="b-translator__item active">Дублированный</li>',
     );
     expect(list).toEqual([
-      { id: '56', title: 'Дублированный', slug: undefined, premium: false, flags: { camrip: '0', ads: '0', director: '0' } },
+      {
+        id: '56',
+        title: 'Дублированный',
+        slug: undefined,
+        premium: false,
+        flags: { camrip: '0', ads: '0', director: '0' },
+      },
     ]);
   });
 });
