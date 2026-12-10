@@ -1,5 +1,13 @@
 import React, { useSyncExternalStore } from 'react';
-import { ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import {
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  Switch,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Constants from 'expo-constants';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -8,6 +16,7 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../types/navigation';
 import { ACCENT_PRESETS, useTheme } from '../context/ThemeContext';
 import { contrastText } from '../utils/color';
+import { setHidePremium, useHidePremium } from '../services/premiumSetting';
 import {
   MIRRORS,
   getActiveMirror,
@@ -47,6 +56,7 @@ export const SettingsScreen: React.FC = () => {
   const theme = useTheme();
   const mirrorSetting = useSyncExternalStore(subscribeMirror, getMirrorSetting);
   const activeMirror = useSyncExternalStore(subscribeMirror, getActiveMirror);
+  const hidePremium = useHidePremium();
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
@@ -120,6 +130,34 @@ export const SettingsScreen: React.FC = () => {
                 </TouchableOpacity>
               );
             })}
+          </View>
+        </View>
+
+        {/* Озвучки */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Озвучки</Text>
+          <View style={styles.card}>
+            <TouchableOpacity
+              style={styles.row}
+              onPress={() => setHidePremium(!hidePremium)}
+              accessibilityRole="switch"
+              accessibilityState={{ checked: hidePremium }}
+              activeOpacity={0.7}
+            >
+              <View style={styles.rowText}>
+                <Text style={styles.rowLabel}>Скрыть Premium-озвучки</Text>
+                <Text style={styles.rowHint}>
+                  Без подписки они играют только минутный промо-ролик. Если других озвучек нет,
+                  Premium всё равно показываются
+                </Text>
+              </View>
+              <Switch
+                value={hidePremium}
+                onValueChange={setHidePremium}
+                trackColor={{ false: '#444', true: theme.accentStrong }}
+                thumbColor={hidePremium ? '#fff' : '#888'}
+              />
+            </TouchableOpacity>
           </View>
         </View>
 

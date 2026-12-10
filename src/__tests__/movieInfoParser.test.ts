@@ -73,17 +73,42 @@ describe('parseMovieInfo', () => {
     ]);
   });
 
-  it('парсит строки таблицы в порядке сайта, пропуская рейтинги и списки', () => {
+  it('парсит строки таблицы в порядке сайта, пропуская рейтинги, списки и подборки', () => {
     expect(parseMovieInfo(SERIES_HTML)!.fields).toEqual([
       { label: 'Слоган', value: '«Начало конца»' },
       { label: 'Дата выхода', value: '31 октября 2010 года' },
       { label: 'Страна', value: 'США' },
-      { label: 'Режиссер', value: 'Грег Никотеро, Дэвид Бойд' },
+      {
+        label: 'Режиссер',
+        value: 'Грег Никотеро, Дэвид Бойд',
+        persons: [
+          {
+            id: '1737',
+            name: 'Грег Никотеро',
+            url: 'https://rezka.ag/person/1737-greg-nikotero/',
+            photo: expect.stringContaining('x.jpg'),
+            job: 'Режиссер',
+          },
+          {
+            id: '557',
+            name: 'Дэвид Бойд',
+            url: 'https://rezka.ag/person/557-devid-boyd/',
+            photo: expect.stringContaining('y.jpg'),
+            job: 'Режиссер',
+          },
+        ],
+      },
       { label: 'Жанр', value: 'Ужасы, Драмы' },
       { label: 'Возраст', value: '18+ только для взрослых' },
       { label: 'Время', value: '45 мин.' },
-      { label: 'Подборки', value: 'Сериалы AMC, Сериалы про зомби' },
-      { label: 'В ролях', value: 'Норман Ридус, Эндрю Линкольн и другие' },
+      {
+        label: 'В ролях',
+        value: 'Норман Ридус, Эндрю Линкольн и другие',
+        persons: [
+          expect.objectContaining({ id: '1742', name: 'Норман Ридус', job: 'Актер' }),
+          expect.objectContaining({ id: '1740', name: 'Эндрю Линкольн', job: 'Актер' }),
+        ],
+      },
     ]);
   });
 

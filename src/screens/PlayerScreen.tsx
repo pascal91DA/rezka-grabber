@@ -35,6 +35,7 @@ import { PlayerMenu } from '../components/PlayerMenu';
 import { MovieInfoCard } from '../components/MovieInfoCard';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
+import { useHidePremium, visibleTranslations } from '../services/premiumSetting';
 
 /** Первая бесплатная озвучка: премиум без подписки отдаёт только минутный промо-ролик. */
 function pickDefaultTranslation(translations: Translation[]): Translation {
@@ -80,6 +81,7 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({ route }) => {
   const [loading, setLoading] = useState(true);
   const [movieData, setMovieData] = useState<MovieData | null>(null);
   const [selectedTranslation, setSelectedTranslation] = useState<Translation | null>(null);
+  const hidePremium = useHidePremium();
   const [showTranslatorStats, setShowTranslatorStats] = useState(false);
   const [selectedSeason, setSelectedSeason] = useState<Season | null>(null);
   const [selectedEpisode, setSelectedEpisode] = useState<Episode | null>(null);
@@ -1004,7 +1006,12 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({ route }) => {
             )}
           </View>
 
-          {infoExpanded && movieData.info && <MovieInfoCard info={movieData.info} />}
+          {infoExpanded && movieData.info && (
+            <MovieInfoCard
+              info={movieData.info}
+              onPersonPress={(person) => navigation.push('Person', { person })}
+            />
+          )}
 
           {/* Селектор субтитров */}
           {subtitles.length > 0 && (
@@ -1067,7 +1074,11 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({ route }) => {
             <View style={styles.selectorContainer}>
               <Text style={styles.selectorLabel}>Перевод:</Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                {movieData.translations.map((translation) => (
+                {visibleTranslations(
+                  movieData.translations,
+                  hidePremium,
+                  selectedTranslation?.id,
+                ).map((translation) => (
                   <TouchableOpacity
                     key={translation.id}
                     style={[
@@ -1107,6 +1118,13 @@ export const PlayerScreen: React.FC<PlayerScreenProps> = ({ route }) => {
                         const translation = movieData.translations.find(
                           (t) => t.id === stat.translationId,
                         );
+                        if (
+                          hidePremium &&
+                          translation?.premium &&
+                          translation.id !== selectedTranslation?.id
+                        ) {
+                          return null;
+                        }
                         const isSelected =
                           !!translation && selectedTranslation?.id === translation.id;
                         return (

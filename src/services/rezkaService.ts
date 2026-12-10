@@ -1,6 +1,7 @@
 import axios, { isCancel, type InternalAxiosRequestConfig } from 'axios';
 import { Platform } from 'react-native';
 import { Movie } from '../types/Movie';
+import type { PersonCareer, PersonPage, PersonRef } from '../types/Person';
 import { parseStreamInfo, parseSubtitles, applyUrlFixes } from '../utils/streamParser';
 import type { StreamInfo, SubtitleTrack } from '../types/Stream';
 import { isAnubisChallenge, solveAnubisChallenge } from './anubisService';
@@ -238,6 +239,8 @@ export interface MovieRating {
 export interface MovieInfoField {
   label: string;
   value: string;
+  /** Люди из строки (режиссёры, актёры) — со ссылками на их страницы */
+  persons?: PersonRef[];
 }
 
 export interface MovieInfo {
@@ -298,6 +301,14 @@ export function parseTranslatorStats(
   return stats.sort((a, b) => b.percent - a.percent);
 }
 
+/** Тип тайтла по CSS-классу значка: <span class="cat series"> */
+const CONTENT_TYPE_BY_CLASS: Record<string, string> = {
+  films: 'Фильм',
+  series: 'Сериал',
+  cartoons: 'Мультфильм',
+  animation: 'Аниме',
+};
+
 /**
  * Парсит страницу каталога rezka.ag и возвращает список фильмов/сериалов.
  */
@@ -305,7 +316,9 @@ export function parseCatalogPage(html: string): Movie[] {
   const movies: Movie[] = [];
 
   // Находим все блоки элементов каталога по data-url
-  const blockRegex = /<div[^>]+class="b-content__inline_item"[^>]+data-url="([^"]*)"[^>]*>/gi;
+  // На странице человека часть карточек с классом is_hidden (свёрнуты под «Показать все»)
+  const blockRegex =
+    /<div[^>]+class="b-content__inline_item(?:\s[^"]*)?"[^>]+data-url="([^"]*)"[^>]*>/gi;
   const blockStarts: { url: string; index: number }[] = [];
   let m;
   while ((m = blockRegex.exec(html)) !== null) {
@@ -329,13 +342,15 @@ export function parseCatalogPage(html: string): Movie[] {
       ) ?? blockHtml.match(/<a[^>]+href="[^"]*"[^>]*>\s*([^<\n]{2,80}?)\s*<\/a>/i);
     const title = titleMatch?.[1]?.trim();
 
-    // Рейтинг
-    const ratingMatch = blockHtml.match(/b-category-bestrating[^>]*>\s*([0-9.]+)/i);
+    // Рейтинг: «7.9» в каталоге, «(7.9)» на странице человека
+    const ratingMatch = blockHtml.match(/b-category-bestrating[^>]*>\s*\(?\s*([0-9.]+)/i);
     const rating = ratingMatch?.[1];
 
-    // Тип контента из <i class="entity">
+    // Тип контента из <i class="entity">; на странице человека там рейтинг, а тип — в классе
     const entityMatch = blockHtml.match(/<i[^>]+class="entity"[^>]*>([^<]+)<\/i>/i);
-    const contentType = entityMatch?.[1]?.trim() || undefined;
+    const catClass = blockHtml.match(/<span[^>]+class="cat (\w+)"/i)?.[1];
+    const contentType =
+      entityMatch?.[1]?.trim() || (catClass ? CONTENT_TYPE_BY_CLASS[catClass] : undefined);
 
     // Описание и год: старая вёрстка — .misc, текущая — <div> после ссылки в .b-content__inline_item-link
     const miscMatch =
@@ -486,12 +501,14 @@ export function parseFranchise(html: string): Franchise | undefined {
   };
 }
 
-/** Строки таблицы, которые показываются иначе (рейтинги) или дублируют другое (переводы). */
-const SKIPPED_INFO_LABELS = new Set(['рейтинги', 'входит в списки', 'в переводе']);
+/**
+ * Строки таблицы, которые показываются иначе (рейтинги), дублируют другое (переводы)
+ * или только загромождают карточку (подборки «Из серии»).
+ */
+const SKIPPED_INFO_LABELS = new Set(['рейтинги', 'входит в списки', 'в переводе', 'из серии']);
 /** Подписи сайта, которые вне его вёрстки читаются плохо. */
 const INFO_LABEL_RENAMES: Record<string, string> = {
   'в ролях актеры': 'В ролях',
-  'из серии': 'Подборки',
 };
 
 /** Текст элемента: <br> превращается в разделитель, чтобы строки не слипались. */
@@ -569,7 +586,12 @@ export function parseMovieInfo(html: string): MovieInfo | undefined {
       // Подпись убираем вместе с двоеточием за ней — остаётся только значение
       const value = htmlText(row.replace(/<h2[^>]*>[\s\S]*?<\/h2>\s*:?/i, ''), ', ');
       if (!value) continue;
-      fields.push({ label: INFO_LABEL_RENAMES[label.toLowerCase()] ?? label, value });
+      const persons = parsePersons(row);
+      fields.push({
+        label: INFO_LABEL_RENAMES[label.toLowerCase()] ?? label,
+        value,
+        ...(persons.length > 0 && { persons }),
+      });
     }
   }
 
@@ -584,6 +606,106 @@ export function parseMovieInfo(html: string): MovieInfo | undefined {
     return undefined;
   }
   return { originalTitle, status, poster, description, ratings, fields };
+}
+
+/** Абсолютный адрес из ссылки сайта (может быть относительной) */
+function absoluteUrl(href: string): string {
+  if (href.startsWith('http')) return href;
+  if (href.startsWith('//')) return 'https:' + href;
+  return `${getActiveMirror()}${href.startsWith('/') ? '' : '/'}${href}`;
+}
+
+/**
+ * Люди из строки таблицы информации:
+ *   <span class="person-name-item" itemprop="actor" data-id="15798" data-photo="…" data-job="Актер">
+ *     <a href="https://rezka.ag/person/15798-li-peys/"><span itemprop="name">Ли Пейс</span></a></span>
+ */
+export function parsePersons(html: string): PersonRef[] {
+  const persons: PersonRef[] = [];
+  const itemRegex =
+    /<span([^>]*class="[^"]*\bperson-name-item\b[^"]*"[^>]*)>\s*<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
+  let m;
+  while ((m = itemRegex.exec(html)) !== null) {
+    const attrs = m[1];
+    const attr = (name: string) => attrs.match(new RegExp(`${name}="([^"]*)"`, 'i'))?.[1];
+    const name = stripTags(m[3]);
+    const id = attr('data-id') ?? m[2].match(/\/person\/(\d+)/)?.[1];
+    if (!name || !id) continue;
+    const photo = attr('data-photo');
+    persons.push({
+      id,
+      name,
+      url: absoluteUrl(m[2]),
+      photo: photo && photo !== 'null' ? absoluteUrl(photo) : undefined,
+      job: attr('data-job') || undefined,
+    });
+  }
+  return persons;
+}
+
+/** Строки таблицы страницы человека, которые дублируют вкладки карьер */
+const SKIPPED_PERSON_LABELS = new Set(['карьера']);
+
+/**
+ * Парсит страницу человека (/person/15798-li-peys/).
+ * Разметка:
+ *   <h1><span class="t1" itemprop="name">Ли Пейс</span> <span class="t2">Lee Pace</span></h1>
+ *   <div class="b-sidecover"><a …><img src="фото"></a></div>
+ *   <table class="b-post__info"><tr><td class="l"><h2>Дата рождения</h2>:</td><td>…</td></tr>…
+ *   <div class="b-person__career"><h2 id="akter">Актер</h2>
+ *     <span class="b-person__career_stats">В базе 20 фильмов и 4 сериала</span>
+ *     <div class="b-sidelist"><div class="b-content__inline_item [is_hidden]" data-url="…">…
+ */
+export function parsePersonPage(html: string): PersonPage | undefined {
+  const name =
+    html.match(/<span[^>]*class="t1"[^>]*>([\s\S]*?)<\/span>/i)?.[1] ??
+    html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)?.[1];
+  const cleanName = name ? stripTags(name) : '';
+  if (!cleanName) return undefined;
+
+  const originalRaw = html.match(/<span[^>]*class="t2"[^>]*>([\s\S]*?)<\/span>/i)?.[1];
+  const photoRaw = html.match(
+    /<div[^>]*class="[^"]*\bb-sidecover\b[^"]*"[^>]*>[\s\S]*?<img[^>]+src="([^"]+)"/i,
+  )?.[1];
+
+  const info: PersonPage['info'] = [];
+  const table = html.match(
+    /<table[^>]*class="[^"]*\bb-post__info\b[^"]*"[^>]*>([\s\S]*?)<\/table>/i,
+  )?.[1];
+  if (table) {
+    const rowRegex = /<tr[^>]*>([\s\S]*?)<\/tr>/gi;
+    let m;
+    while ((m = rowRegex.exec(table)) !== null) {
+      const labelRaw = m[1].match(/<h2[^>]*>([\s\S]*?)<\/h2>/i)?.[1];
+      const label = labelRaw ? stripTags(labelRaw) : '';
+      if (!label || SKIPPED_PERSON_LABELS.has(label.toLowerCase())) continue;
+      const value = htmlText(m[1].replace(/<h2[^>]*>[\s\S]*?<\/h2>\s*:?/i, ''), ', ');
+      if (value) info.push({ label, value });
+    }
+  }
+
+  const careers: PersonCareer[] = [];
+  const careerRegex = /<div[^>]*class="[^"]*\bb-person__career\b[^"]*"[^>]*>/gi;
+  let c;
+  while ((c = careerRegex.exec(html)) !== null) {
+    const block = extractBalancedDiv(html, c.index);
+    const titleRaw = block.match(/<h2[^>]*>([\s\S]*?)<\/h2>/i)?.[1];
+    const title = titleRaw ? stripTags(titleRaw) : '';
+    const statsRaw = block.match(
+      /<span[^>]*class="[^"]*\bb-person__career_stats\b[^"]*"[^>]*>([\s\S]*?)<\/span>/i,
+    )?.[1];
+    const movies = parseCatalogPage(block);
+    if (!title || movies.length === 0) continue;
+    careers.push({ title, stats: statsRaw ? stripTags(statsRaw) || undefined : undefined, movies });
+  }
+
+  return {
+    name: cleanName,
+    originalName: originalRaw ? stripTags(originalRaw) || undefined : undefined,
+    photo: photoRaw ? absoluteUrl(photoRaw) : undefined,
+    info,
+    careers,
+  };
 }
 
 export class RezkaService {
@@ -987,6 +1109,14 @@ export class RezkaService {
         : `${getActiveMirror()}/${basePath}/page/${page}/?filter=${filter}`;
     const response = await axiosInstance.get(url);
     return parseCatalogPage(response.data);
+  }
+
+  /** Страница человека: фото, даты и все тайтлы по карьерам (актёр, режиссёр…) */
+  static async getPerson(url: string): Promise<PersonPage> {
+    const response = await axiosInstance.get(url);
+    const page = parsePersonPage(response.data);
+    if (!page) throw new Error('Не удалось разобрать страницу');
+    return page;
   }
 
   static async searchMovies(query: string): Promise<Movie[]> {

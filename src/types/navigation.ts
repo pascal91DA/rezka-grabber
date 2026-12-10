@@ -1,5 +1,6 @@
 import { NavigatorScreenParams } from '@react-navigation/native';
 import { Movie } from './Movie';
+import { PersonRef } from './Person';
 
 export interface ResumeParams {
   translationId?: string;
@@ -27,6 +28,8 @@ export type RootStackParamList = {
     localM3u8Uri: string;
     subtitleUri?: string;
   };
+  /** Тайтлы с участием человека (актёра, режиссёра) */
+  Person: { person: PersonRef };
   Blacklist: undefined;
   Watched: undefined;
 };
