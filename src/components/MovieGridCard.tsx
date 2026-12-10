@@ -1,19 +1,9 @@
 import React from 'react';
-import {
-  Alert,
-  Image,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-  useWindowDimensions,
-} from 'react-native';
+import { Image, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Movie } from '../types/Movie';
 import { RootStackParamList } from '../types/navigation';
-import { BlacklistService } from '../services/blacklistService';
-import { WatchedService } from '../services/watchedService';
 
 const H_PADDING = 8;
 const GAP = 6;
@@ -21,43 +11,31 @@ const GAP = 6;
 interface Props {
   movie: Movie;
   numColumns: number;
-  onBlacklisted?: (id: string) => void;
+  /** Ширина области сетки; по умолчанию — ширина окна */
+  containerWidth?: number;
+  /** Долгое нажатие на обложку: например, открыть диалог «Добавить в список» */
+  onLongPress?: (movie: Movie) => void;
 }
 
 type NavProp = NativeStackNavigationProp<RootStackParamList>;
 
-export const MovieGridCard: React.FC<Props> = ({ movie, numColumns, onBlacklisted }) => {
+export const MovieGridCard: React.FC<Props> = ({
+  movie,
+  numColumns,
+  containerWidth,
+  onLongPress,
+}) => {
   const navigation = useNavigation<NavProp>();
-  const { width } = useWindowDimensions();
+  const { width: windowWidth } = useWindowDimensions();
+  const width = containerWidth ?? windowWidth;
   const cardWidth = (width - H_PADDING * 2 - GAP * (numColumns - 1)) / numColumns;
   const posterHeight = Math.round(cardWidth * 1.5);
-
-  const handleLongPress = () => {
-    Alert.alert(movie.title, undefined, [
-      {
-        text: 'Отметить как просмотренное',
-        onPress: async () => {
-          await WatchedService.add(movie);
-          onBlacklisted?.(movie.id);
-        },
-      },
-      {
-        text: 'Добавить в чёрный список',
-        style: 'destructive',
-        onPress: async () => {
-          await BlacklistService.add(movie);
-          onBlacklisted?.(movie.id);
-        },
-      },
-      { text: 'Отмена', style: 'cancel' },
-    ]);
-  };
 
   return (
     <TouchableOpacity
       style={[styles.card, { width: cardWidth }]}
       onPress={() => navigation.navigate('Player', { movie })}
-      onLongPress={handleLongPress}
+      onLongPress={onLongPress ? () => onLongPress(movie) : undefined}
       delayLongPress={400}
       activeOpacity={0.75}
     >

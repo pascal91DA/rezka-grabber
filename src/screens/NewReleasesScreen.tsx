@@ -2,6 +2,8 @@ import React, { useState, useCallback } from 'react';
 import {
   ActivityIndicator,
   FlatList,
+  LayoutChangeEvent,
+  ScrollView,
   StatusBar,
   StyleSheet,
   Text,
@@ -13,6 +15,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useBottomTabBarHeight } from '@react-navigation/bottom-tabs';
 import { useFocusEffect } from '@react-navigation/native';
 import { MovieGridCard } from '../components/MovieGridCard';
+import { ListMembership, MovieListsDialog } from '../components/MovieListsDialog';
 import { RezkaService } from '../services/rezkaService';
 import { Movie } from '../types/Movie';
 import {
@@ -28,12 +31,44 @@ import { useTheme } from '../context/ThemeContext';
 
 const H_PADDING = 8;
 const GAP = 6;
+/** Ширина боковой панели с фильтрами в горизонтальной ориентации */
+const SIDEBAR_WIDTH = 184;
+/** Постер 2:3 — высота карточки без подписи равна ширине × 1.5 */
+const POSTER_RATIO = 1.5;
+/** Подпись под постером (название в 2 строки, год/описание) и отступ до следующего ряда */
+const CARD_INFO_HEIGHT = 64;
+/** Сколько рядов карточек должно помещаться на экране в горизонтальной ориентации */
+const LANDSCAPE_ROWS = 2;
+const MIN_COLUMNS = 4;
+const MAX_COLUMNS = 10;
+/** Уже карточка нечитаема: на низком экране лучше неполный второй ряд, чем мелкие постеры */
+const MIN_CARD_WIDTH = 72;
+
+/**
+ * Число колонок для горизонтальной ориентации: карточки такого размера,
+ * чтобы по высоте помещалось LANDSCAPE_ROWS рядов целиком.
+ */
+function landscapeColumns(gridWidth: number, gridHeight: number): number {
+  const maxCardWidth = (gridHeight / LANDSCAPE_ROWS - CARD_INFO_HEIGHT) / POSTER_RATIO;
+  const space = gridWidth - H_PADDING * 2 + GAP;
+  const columns = Math.min(
+    Math.ceil(space / (maxCardWidth + GAP)),
+    Math.floor(space / (MIN_CARD_WIDTH + GAP)),
+  );
+  return Math.min(MAX_COLUMNS, Math.max(MIN_COLUMNS, columns));
+}
 
 export const NewReleasesScreen: React.FC = () => {
   const tabBarHeight = useBottomTabBarHeight();
   const theme = useTheme();
   const { width, height } = useWindowDimensions();
-  const numColumns = width > height ? 8 : 4;
+  const isLandscape = width > height;
+  // Размер области сетки: в горизонтальной ориентации слева от неё панель фильтров.
+  // До первого замера — оценка по размеру окна.
+  const [gridSize, setGridSize] = useState<{ width: number; height: number } | null>(null);
+  const gridWidth = gridSize?.width ?? (isLandscape ? width - SIDEBAR_WIDTH : width);
+  const gridHeight = gridSize?.height ?? height - tabBarHeight;
+  const numColumns = isLandscape ? landscapeColumns(gridWidth, gridHeight) : 4;
   const [selectedFilter, setSelectedFilter] = useState<ContentFilter>(CONTENT_FILTERS[0]);
   const [selectedType, setSelectedType] = useState<ContentType>(CONTENT_TYPES[0]);
   const [movies, setMovies] = useState<Movie[]>([]);
@@ -43,6 +78,9 @@ export const NewReleasesScreen: React.FC = () => {
   const [hasMore, setHasMore] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [blacklistIds, setBlacklistIds] = useState<Set<string>>(new Set());
+  // Тайтл для диалога «Добавить в список» остаётся и после закрытия, пока диалог гаснет
+  const [listsMovie, setListsMovie] = useState<Movie | null>(null);
+  const [listsOpen, setListsOpen] = useState(false);
 
   const loadMovies = useCallback(
     async (
@@ -116,6 +154,165 @@ export const NewReleasesScreen: React.FC = () => {
     setMovies((prev) => prev.filter((m) => m.id !== id));
   };
 
+  const openLists = useCallback((movie: Movie) => {
+    setListsMovie(movie);
+    setListsOpen(true);
+  }, []);
+
+  const handleGridLayout = (e: LayoutChangeEvent) => {
+    const { width: w, height: h } = e.nativeEvent.layout;
+    setGridSize((prev) =>
+      prev && prev.width === w && prev.height === h ? prev : { width: w, height: h },
+    );
+  };
+
+  const handleListsClose = (membership: ListMembership | null) => {
+    setListsOpen(false);
+    // Просмотренное и чёрный список в новинках не показываются (см. загрузку выше)
+    if (listsMovie && (membership?.watched || membership?.blacklist)) {
+      handleHidden(listsMovie.id);
+    }
+  };
+
+  /** Кнопка фильтра «Последние / Популярные / Сейчас смотрят» */
+  const renderFilterButton = (item: ContentFilter, vertical: boolean) => {
+    const active = item.filter === selectedFilter.filter;
+    return (
+      <TouchableOpacity
+        key={item.filter}
+        style={[
+          styles.categoryButton,
+          vertical && styles.sideButton,
+          active && { backgroundColor: theme.accentStrong, borderColor: theme.accentStrong },
+        ]}
+        onPress={() => handleFilterSelect(item)}
+        accessibilityRole="tab"
+        accessibilityState={{ selected: active }}
+      >
+        <Text
+          style={[
+            styles.categoryButtonText,
+            active && [styles.categoryButtonTextActive, { color: theme.onAccent }],
+          ]}
+          numberOfLines={1}
+        >
+          {item.label}
+        </Text>
+      </TouchableOpacity>
+    );
+  };
+
+  /** Кнопка типа контента «Все / Фильмы / Сериалы / …» */
+  const renderTypeButton = (item: ContentType, vertical: boolean) => {
+    const active = item.basePath === selectedType.basePath;
+    return (
+      <TouchableOpacity
+        key={item.basePath}
+        style={[
+          styles.typeButton,
+          vertical && styles.sideButton,
+          active && { backgroundColor: theme.accentSurface, borderColor: theme.accentBorder },
+        ]}
+        onPress={() => handleTypeSelect(item)}
+        accessibilityRole="tab"
+        accessibilityState={{ selected: active }}
+      >
+        <Text
+          style={[
+            styles.typeButtonText,
+            active && [styles.typeButtonTextActive, { color: theme.accent }],
+          ]}
+          numberOfLines={1}
+        >
+          {item.label}
+        </Text>
+      </TouchableOpacity>
+    );
+  };
+
+  const content = loading ? (
+    <View style={styles.centerContainer}>
+      <ActivityIndicator size="large" color={theme.accent} />
+      <Text style={styles.loadingText}>Загрузка...</Text>
+    </View>
+  ) : error ? (
+    <View style={styles.centerContainer}>
+      <Text style={styles.errorText}>{error}</Text>
+      <TouchableOpacity
+        style={[styles.retryButton, { backgroundColor: theme.accentStrong }]}
+        onPress={() => {
+          setPage(1);
+          loadMovies(selectedType.basePath, selectedFilter.filter, 1, false, blacklistIds);
+        }}
+      >
+        <Text style={[styles.retryButtonText, { color: theme.onAccent }]}>Повторить</Text>
+      </TouchableOpacity>
+    </View>
+  ) : (
+    <FlatList
+      data={movies}
+      key={`grid-${numColumns}`}
+      numColumns={numColumns}
+      keyExtractor={(item) => item.id}
+      renderItem={({ item }) => (
+        <MovieGridCard
+          movie={item}
+          numColumns={numColumns}
+          containerWidth={gridWidth}
+          onLongPress={openLists}
+        />
+      )}
+      columnWrapperStyle={styles.row}
+      contentContainerStyle={[
+        styles.grid,
+        movies.length === 0 && styles.emptyGrid,
+        { paddingBottom: tabBarHeight },
+      ]}
+      onEndReached={handleLoadMore}
+      onEndReachedThreshold={0.3}
+      ListFooterComponent={
+        loadingMore ? (
+          <View style={styles.footerLoader}>
+            <ActivityIndicator size="small" color={theme.accent} />
+          </View>
+        ) : undefined
+      }
+      ListEmptyComponent={
+        <View style={styles.centerContainer}>
+          <Text style={styles.emptyText}>Нет данных</Text>
+        </View>
+      }
+    />
+  );
+
+  const listsDialog = listsMovie && (
+    <MovieListsDialog visible={listsOpen} onClose={handleListsClose} movie={listsMovie} />
+  );
+
+  // Горизонтальная ориентация (телефон боком, TV): фильтры — колонкой слева,
+  // чтобы вся высота экрана досталась сетке
+  if (isLandscape) {
+    return (
+      <SafeAreaView style={[styles.container, styles.landscape]} edges={['top', 'left', 'right']}>
+        <StatusBar barStyle="light-content" />
+        <ScrollView
+          style={styles.sidebar}
+          contentContainerStyle={styles.sidebarContent}
+          showsVerticalScrollIndicator={false}
+        >
+          <Text style={styles.sidebarTitle}>Новинки</Text>
+          {CONTENT_FILTERS.map((item) => renderFilterButton(item, true))}
+          <View style={styles.sidebarDivider} />
+          {CONTENT_TYPES.map((item) => renderTypeButton(item, true))}
+        </ScrollView>
+        <View style={styles.gridArea} onLayout={handleGridLayout}>
+          {content}
+        </View>
+        {listsDialog}
+      </SafeAreaView>
+    );
+  }
+
   return (
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
       <StatusBar barStyle="light-content" />
@@ -126,123 +323,30 @@ export const NewReleasesScreen: React.FC = () => {
 
       {/* Фильтр по типу (Последние / Популярные / Смотрят) */}
       <View style={styles.categoriesContainer}>
-        <FlatList
-          data={CONTENT_FILTERS}
+        <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          keyExtractor={(item) => item.filter}
           contentContainerStyle={styles.categoriesList}
-          renderItem={({ item }) => (
-            <TouchableOpacity
-              style={[
-                styles.categoryButton,
-                item.filter === selectedFilter.filter && {
-                  backgroundColor: theme.accentStrong,
-                  borderColor: theme.accentStrong,
-                },
-              ]}
-              onPress={() => handleFilterSelect(item)}
-            >
-              <Text
-                style={[
-                  styles.categoryButtonText,
-                  item.filter === selectedFilter.filter && [
-                    styles.categoryButtonTextActive,
-                    { color: theme.onAccent },
-                  ],
-                ]}
-              >
-                {item.label}
-              </Text>
-            </TouchableOpacity>
-          )}
-        />
+        >
+          {CONTENT_FILTERS.map((item) => renderFilterButton(item, false))}
+        </ScrollView>
       </View>
 
       {/* Фильтр по контенту (Все / Фильмы / Сериалы / …) */}
       <View style={styles.typeContainer}>
-        <FlatList
-          data={CONTENT_TYPES}
+        <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          keyExtractor={(item) => item.basePath}
           contentContainerStyle={styles.categoriesList}
-          renderItem={({ item }) => (
-            <TouchableOpacity
-              style={[
-                styles.typeButton,
-                item.basePath === selectedType.basePath && {
-                  backgroundColor: theme.accentSurface,
-                  borderColor: theme.accentBorder,
-                },
-              ]}
-              onPress={() => handleTypeSelect(item)}
-            >
-              <Text
-                style={[
-                  styles.typeButtonText,
-                  item.basePath === selectedType.basePath && [
-                    styles.typeButtonTextActive,
-                    { color: theme.accent },
-                  ],
-                ]}
-              >
-                {item.label}
-              </Text>
-            </TouchableOpacity>
-          )}
-        />
+        >
+          {CONTENT_TYPES.map((item) => renderTypeButton(item, false))}
+        </ScrollView>
       </View>
 
-      {loading ? (
-        <View style={styles.centerContainer}>
-          <ActivityIndicator size="large" color={theme.accent} />
-          <Text style={styles.loadingText}>Загрузка...</Text>
-        </View>
-      ) : error ? (
-        <View style={styles.centerContainer}>
-          <Text style={styles.errorText}>{error}</Text>
-          <TouchableOpacity
-            style={[styles.retryButton, { backgroundColor: theme.accentStrong }]}
-            onPress={() => {
-              setPage(1);
-              loadMovies(selectedType.basePath, selectedFilter.filter, 1, false, blacklistIds);
-            }}
-          >
-            <Text style={[styles.retryButtonText, { color: theme.onAccent }]}>Повторить</Text>
-          </TouchableOpacity>
-        </View>
-      ) : (
-        <FlatList
-          data={movies}
-          key={`grid-${numColumns}`}
-          numColumns={numColumns}
-          keyExtractor={(item) => item.id}
-          renderItem={({ item }) => (
-            <MovieGridCard movie={item} numColumns={numColumns} onBlacklisted={handleHidden} />
-          )}
-          columnWrapperStyle={styles.row}
-          contentContainerStyle={[
-            styles.grid,
-            movies.length === 0 && styles.emptyGrid,
-            { paddingBottom: tabBarHeight },
-          ]}
-          onEndReached={handleLoadMore}
-          onEndReachedThreshold={0.3}
-          ListFooterComponent={
-            loadingMore ? (
-              <View style={styles.footerLoader}>
-                <ActivityIndicator size="small" color={theme.accent} />
-              </View>
-            ) : undefined
-          }
-          ListEmptyComponent={
-            <View style={styles.centerContainer}>
-              <Text style={styles.emptyText}>Нет данных</Text>
-            </View>
-          }
-        />
-      )}
+      <View style={styles.gridArea} onLayout={handleGridLayout}>
+        {content}
+      </View>
+      {listsDialog}
     </SafeAreaView>
   );
 };
@@ -251,6 +355,37 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#1a1a1a',
+  },
+  landscape: {
+    flexDirection: 'row',
+  },
+  sidebar: {
+    width: SIDEBAR_WIDTH,
+    flexGrow: 0,
+    backgroundColor: '#2a2a2a',
+    borderRightWidth: 1,
+    borderRightColor: '#3a3a3a',
+  },
+  sidebarContent: {
+    padding: 12,
+    gap: 8,
+  },
+  sidebarTitle: {
+    fontSize: 20,
+    fontWeight: 'bold',
+    color: '#ffffff',
+    marginBottom: 4,
+  },
+  sidebarDivider: {
+    height: 1,
+    backgroundColor: '#3a3a3a',
+    marginVertical: 4,
+  },
+  sideButton: {
+    alignSelf: 'stretch',
+  },
+  gridArea: {
+    flex: 1,
   },
   header: {
     flexDirection: 'row',

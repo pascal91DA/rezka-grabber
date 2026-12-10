@@ -15,7 +15,9 @@ import { WatchedScreen } from './src/screens/WatchedScreen';
 import { PlayerScreen } from './src/screens/PlayerScreen';
 import { OfflinePlayerScreen } from './src/screens/OfflinePlayerScreen';
 import { DebugWebViewScreen } from './src/screens/DebugWebViewScreen';
+import { PersonScreen } from './src/screens/PersonScreen';
 import { loadMirrorSetting } from './src/services/mirrorService';
+import { loadHidePremium } from './src/services/premiumSetting';
 
 /**
  * @typedef {import('./src/types/navigation').RootStackParamList} RootStackParamList
@@ -24,6 +26,7 @@ import { loadMirrorSetting } from './src/services/mirrorService';
 
 // Выбранное зеркало нужно до первых запросов к rezka — читаем его сразу при старте.
 loadMirrorSetting();
+loadHidePremium();
 
 /** @type {import('@react-navigation/bottom-tabs').createBottomTabNavigator<MainTabParamList>} */
 const Tab = createBottomTabNavigator();
@@ -108,6 +111,14 @@ function AppContent() {
           component={OfflinePlayerScreen}
           options={({ route }) => ({
             title: route.params.title,
+            headerBackTitle: 'Назад',
+          })}
+        />
+        <Stack.Screen
+          name="Person"
+          component={PersonScreen}
+          options={({ route }) => ({
+            title: route.params.person.name,
             headerBackTitle: 'Назад',
           })}
         />

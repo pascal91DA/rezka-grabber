@@ -8,7 +8,7 @@ import { WatchLaterService } from '../services/watchLaterService';
 import { WatchedService } from '../services/watchedService';
 import { BlacklistService } from '../services/blacklistService';
 
-type ListId = 'watchLater' | 'watched' | 'blacklist';
+export type ListId = 'watchLater' | 'watched' | 'blacklist';
 
 /** Списки, в которые можно добавить тайтл. Новый список — новая строка здесь. */
 const MOVIE_LISTS: {
@@ -41,11 +41,16 @@ const MOVIE_LISTS: {
   },
 ];
 
-type Membership = Record<ListId, boolean>;
+/** В каких списках тайтл: true — в списке */
+export type ListMembership = Record<ListId, boolean>;
 
 interface Props {
   visible: boolean;
-  onClose: () => void;
+  /**
+   * Закрытие диалога. membership — отметки на момент закрытия
+   * (null, если они ещё не успели прочитаться)
+   */
+  onClose: (membership: ListMembership | null) => void;
   movie: Movie;
 }
 
@@ -56,7 +61,7 @@ interface Props {
 export const MovieListsDialog: React.FC<Props> = ({ visible, onClose, movie }) => {
   const theme = useTheme();
   // null — ещё не прочитано; читается при каждом открытии: списки могли поменять на других экранах
-  const [membership, setMembership] = useState<Membership | null>(null);
+  const [membership, setMembership] = useState<ListMembership | null>(null);
 
   useEffect(() => {
     if (!visible) return;
@@ -65,7 +70,7 @@ export const MovieListsDialog: React.FC<Props> = ({ visible, onClose, movie }) =
       .then((flags) => {
         if (cancelled) return;
         setMembership(
-          Object.fromEntries(MOVIE_LISTS.map((list, i) => [list.id, flags[i]])) as Membership,
+          Object.fromEntries(MOVIE_LISTS.map((list, i) => [list.id, flags[i]])) as ListMembership,
         );
       })
       .catch(() => {});
@@ -75,8 +80,8 @@ export const MovieListsDialog: React.FC<Props> = ({ visible, onClose, movie }) =
   }, [visible, movie.id]);
 
   const close = () => {
+    onClose(membership);
     setMembership(null);
-    onClose();
   };
 
   const toggle = (list: (typeof MOVIE_LISTS)[number]) => {

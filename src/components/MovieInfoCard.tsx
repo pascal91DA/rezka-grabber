@@ -1,10 +1,13 @@
 import React from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
-import type { MovieInfo } from '../services/rezkaService';
+import type { MovieInfo, MovieInfoField } from '../services/rezkaService';
+import type { PersonRef } from '../types/Person';
 import { useTheme } from '../context/ThemeContext';
 
 interface Props {
   info: MovieInfo;
+  /** Нажатие на имя актёра или режиссёра; без него имена — обычный текст */
+  onPersonPress?: (person: PersonRef) => void;
 }
 
 /**
@@ -12,7 +15,7 @@ interface Props {
  * актёры…). Встраивается в прокручиваемую часть экрана под плеером, поэтому
  * не перекрывает видео и не останавливает его.
  */
-export const MovieInfoCard: React.FC<Props> = ({ info }) => {
+export const MovieInfoCard: React.FC<Props> = ({ info, onPersonPress }) => {
   const theme = useTheme();
   const hasHeader =
     !!info.poster || !!info.originalTitle || !!info.status || info.ratings.length > 0;
@@ -45,10 +48,40 @@ export const MovieInfoCard: React.FC<Props> = ({ info }) => {
       {info.fields.map((field, index) => (
         <View key={`${index}-${field.label}`} style={styles.fieldRow}>
           <Text style={styles.fieldLabel}>{field.label}</Text>
-          <Text style={styles.fieldValue}>{field.value}</Text>
+          <FieldValue field={field} accent={theme.accent} onPersonPress={onPersonPress} />
         </View>
       ))}
     </View>
+  );
+};
+
+/** Значение строки; имена людей — ссылками на их страницы */
+const FieldValue: React.FC<{
+  field: MovieInfoField;
+  accent: string;
+  onPersonPress?: (person: PersonRef) => void;
+}> = ({ field, accent, onPersonPress }) => {
+  if (!field.persons || !onPersonPress) {
+    return <Text style={styles.fieldValue}>{field.value}</Text>;
+  }
+  // «…и другие» в конце строки — не человек, но подпись сохраняем
+  const tail = field.value.match(/\s(и другие)\s*$/)?.[1];
+  return (
+    <Text style={styles.fieldValue}>
+      {field.persons.map((person, index) => (
+        <React.Fragment key={person.id}>
+          {index > 0 ? ', ' : null}
+          <Text
+            style={[styles.personLink, { color: accent }]}
+            onPress={() => onPersonPress(person)}
+            accessibilityRole="link"
+          >
+            {person.name}
+          </Text>
+        </React.Fragment>
+      ))}
+      {tail ? ` ${tail}` : null}
+    </Text>
   );
 };
 
@@ -121,5 +154,9 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 13,
     color: '#ddd',
+    lineHeight: 20,
+  },
+  personLink: {
+    textDecorationLine: 'underline',
   },
 });

@@ -1,12 +1,29 @@
 import React, { useState } from 'react';
-import { Modal, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
+import {
+  Modal,
+  StyleSheet,
+  Switch,
+  Text,
+  TouchableOpacity,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { formatTime, useTimer } from '../context/TimerContext';
 import { useTheme } from '../context/ThemeContext';
 import { SleepTimerDialog } from './SleepTimerDialog';
 import { MovieListsDialog } from './MovieListsDialog';
+import { setHidePremium, useHidePremium } from '../services/premiumSetting';
 import { Movie } from '../types/Movie';
+
+/**
+ * Ширина меню при обычном масштабе шрифта. На Android нативный Switch шире, чем в web,
+ * поэтому при меньшей ширине «Автовоспроизведение» не помещается и рвётся посреди слова.
+ */
+const MENU_WIDTH = 304;
+/** Отступ меню от правого края экрана; столько же оставляем слева, когда меню упирается в ширину экрана */
+const MENU_EDGE_GAP = 8;
 
 interface AutoPlayOption {
   value: boolean;
@@ -31,9 +48,13 @@ export const PlayerMenu: React.FC<Props> = ({ autoPlay, movie }) => {
   const { timeLeft } = useTimer();
   const theme = useTheme();
   const insets = useSafeAreaInsets();
+  const { width: windowWidth, fontScale } = useWindowDimensions();
+  // При крупном системном шрифте подписи длиннее: расширяем меню, но не шире экрана
+  const menuWidth = Math.min(MENU_WIDTH * Math.max(fontScale, 1), windowWidth - MENU_EDGE_GAP * 2);
   const [menuOpen, setMenuOpen] = useState(false);
   const [timerOpen, setTimerOpen] = useState(false);
   const [listsOpen, setListsOpen] = useState(false);
+  const hidePremium = useHidePremium();
   const timerActive = timeLeft !== null;
 
   const closeMenu = () => setMenuOpen(false);
@@ -66,7 +87,10 @@ export const PlayerMenu: React.FC<Props> = ({ autoPlay, movie }) => {
         onRequestClose={closeMenu}
       >
         <TouchableOpacity style={styles.overlay} activeOpacity={1} onPress={closeMenu}>
-          <TouchableOpacity activeOpacity={1} style={[styles.menu, { top: insets.top + 8 }]}>
+          <TouchableOpacity
+            activeOpacity={1}
+            style={[styles.menu, { top: insets.top + 8, width: menuWidth }]}
+          >
             {autoPlay && (
               <TouchableOpacity
                 style={styles.item}
@@ -95,6 +119,26 @@ export const PlayerMenu: React.FC<Props> = ({ autoPlay, movie }) => {
 
             <TouchableOpacity
               style={[styles.item, autoPlay && styles.itemDivider]}
+              onPress={() => setHidePremium(!hidePremium)}
+              accessibilityRole="switch"
+              accessibilityState={{ checked: hidePremium }}
+              activeOpacity={0.7}
+            >
+              <Ionicons name="star-outline" size={20} color="#bbb" />
+              <View style={styles.itemText}>
+                <Text style={styles.itemLabel}>Скрыть Premium</Text>
+                <Text style={styles.itemHint}>Озвучки по подписке</Text>
+              </View>
+              <Switch
+                value={hidePremium}
+                onValueChange={setHidePremium}
+                trackColor={{ false: '#444', true: theme.accentStrong }}
+                thumbColor={hidePremium ? '#fff' : '#888'}
+              />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.item, styles.itemDivider]}
               onPress={() => {
                 closeMenu();
                 setTimerOpen(true);
@@ -152,8 +196,7 @@ const styles = StyleSheet.create({
   overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.3)' },
   menu: {
     position: 'absolute',
-    right: 8,
-    width: 280,
+    right: MENU_EDGE_GAP,
     backgroundColor: '#2a2a2a',
     borderRadius: 12,
     borderWidth: 1,
